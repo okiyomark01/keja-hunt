@@ -1,0 +1,1120 @@
+import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
+import { ViewPage, UserRole, FilterState, HouseType, HotRequest, NotificationItem, ToastMessage, Property, SiteReview, ListingAccuracy, HouseTypeInventory, SiteContent, ChatConversation, ChatMessage, LocationArea, HouseTypeDef } from '../types';
+import { PROPERTIES, MOCK_CONVERSATIONS, MOCK_HOT_REQUESTS, SITE_REVIEWS } from '../data/mockData';
+import { DEFAULT_SITE_CONTENT } from '../data/defaultSiteContent';
+import { DEFAULT_LOCATIONS } from '../data/nairobiLocations';
+import { DEFAULT_HOUSE_TYPES } from '../data/houseTypes';
+import { PROPERTY_PARAM } from '../utils/share';
+import {
+  HOT_FEE_KSH, HOT_DURATION_DAYS, isHotActive, nextHotExpiry, hotExpiryLabel
+} from '../utils/hotListing';
+
+const initialFilterState: FilterState = {
+  searchQuery: '',
+  location: 'All',
+  houseType: 'All',
+  minPrice: 0,
+  maxPrice: 300000,
+  bedrooms: 'Any',
+  amenities: [],
+  verifiedOnly: false,
+  waterContinuousOnly: false,
+  sortBy: 'recommended'
+};
+
+interface AppContextType {
+  activePage: ViewPage;
+  setActivePage: (page: ViewPage) => void;
+  properties: Property[];
+  selectedPropertyId: string | null;
+  selectedProperty: Property | null;
+  setSelectedPropertyId: (id: string | null) => void;
+  userRole: UserRole;
+  setUserRole: (role: UserRole) => void;
+  isLoggedIn: boolean;
+  setIsLoggedIn: (loggedIn: boolean) => void;
+  login: (role?: UserRole, details?: { name?: string; phone?: string }) => void;
+  logout: () => void;
+  isAuthModalOpen: boolean;
+  setIsAuthModalOpen: (open: boolean) => void;
+  pendingSavePropertyId: string | null;
+  setPendingSavePropertyId: (id: string | null) => void;
+  filterState: FilterState;
+  setFilterState: React.Dispatch<React.SetStateAction<FilterState>>;
+  resetFilters: () => void;
+  /** Drop every narrowing filter but stay in the chosen area. */
+  showAllInLocation: () => void;
+  savedPropertyIds: string[];
+  toggleSaveProperty: (id: string) => void;
+  isSaved: (id: string) => boolean;
+  /** Who is signed in: the one record the whole app reads names from. */
+  currentUser: AccountIdentity;
+  /** The account's own photo as a data URL, or null while it is the default. */
+  profileImage: string | null;
+  /** Pass null to go back to the default silhouette. Throws if storage is full. */
+  setProfileImage: (image: string | null) => void;
+  /** False until a password has been set, which is what the form asks for. */
+  hasPassword: boolean;
+  setPassword: (password: string) => Promise<void>;
+  verifyPassword: (password: string) => Promise<boolean>;
+  siteReviews: SiteReview[];
+  hasReviewedSite: boolean;
+  addSiteReview: (rating: number, listingAccuracy: ListingAccuracy, comment: string) => boolean;
+  notifications: NotificationItem[];
+  /** True once the visitor has searched at least one house type. */
+  hasSearchHistory: boolean;
+  markNotificationRead: (id: string) => void;
+  toasts: ToastMessage[];
+  addToast: (title: string, message: string, type?: 'success' | 'error' | 'info') => void;
+  removeToast: (id: string) => void;
+  navigateToProperty: (propertyId: string) => void;
+  updatePropertyInventory: (propertyId: string, inventory: HouseTypeInventory[]) => void;
+  updatePropertyDetails: (
+    propertyId: string,
+    updatedData: {
+      title?: string;
+      buildingName?: string;
+      floorsCount?: number;
+      area?: string;
+      county?: string;
+      street?: string;
+      totalUnitsInBuilding?: number;
+      unitInventory?: HouseTypeInventory[];
+    }
+  ) => void;
+  addProperty: (newProperty: Property) => void;
+  /**
+   * The facts a house hunter reads on the listing card — title, room counts,
+   * floor area, floor and amenities. Separate from building specs because a
+   * caretaker edits these to fix what the public sees, not the block's data.
+   */
+  updateListingCard: (
+    propertyId: string,
+    data: {
+      title?: string;
+      bedrooms?: number;
+      bathrooms?: number;
+      squareMeters?: number;
+      floorNumber?: number;
+      amenities?: string[];
+    }
+  ) => void;
+  deleteProperty: (propertyId: string) => void;
+  hotRequests: HotRequest[];
+  /** Caretaker applies to promote a unit; admin approves and bills. */
+  requestHotSlot: (propertyId: string, requestedByName: string) => void;
+  approveHotRequest: (requestId: string) => void;
+  rejectHotRequest: (requestId: string, adminNote?: string) => void;
+  siteContent: SiteContent;
+  updateSiteContent: (updated: Partial<SiteContent> | ((prev: SiteContent) => SiteContent)) => void;
+  resetSiteContent: () => void;
+  locations: LocationArea[];
+  addLocation: (loc: LocationArea) => void;
+  updateLocation: (id: string, patch: Partial<LocationArea>) => void;
+  deleteLocation: (id: string) => void;
+  resetLocations: () => void;
+  /** Listing counts per location id, derived from `properties` — never stored. */
+  locationCounts: Record<string, number>;
+  houseTypes: HouseTypeDef[];
+  addHouseType: (type: HouseTypeDef) => void;
+  updateHouseType: (id: string, patch: Partial<HouseTypeDef>) => void;
+  reorderHouseTypes: (orderedIds: string[]) => void;
+  deleteHouseType: (id: string) => void;
+  resetHouseTypes: () => void;
+  /** Listing counts per lowercased house-type name, derived from `properties`. */
+  houseTypeCounts: Record<string, number>;
+  /** Every thread in the account. Views filter by `targetRoles`. */
+  conversations: ChatConversation[];
+  /** Threads the signed-in role is a party to, newest activity first. */
+  visibleConversations: ChatConversation[];
+  activeConversationId: string | null;
+  /** Opening a thread also marks it read. */
+  setActiveConversationId: (id: string | null) => void;
+  sendChatMessage: (conversationId: string, text: string) => void;
+  /**
+   * Opens the thread with this person about this building, creating it the
+   * first time. Keyed on participant + property, so the same caretaker managing
+   * two buildings gets one thread per building rather than a merged one.
+   */
+  startOrOpenChat: (participant: ChatParticipant) => void;
+}
+
+/** Who a thread is with, and which listing it is about. */
+export interface ChatParticipant {
+  id: string;
+  name: string;
+  role: UserRole;
+  avatar?: string;
+  phone?: string;
+  propertyId?: string;
+  propertyTitle?: string;
+}
+
+/**
+ * The seeded threads carry display labels ("Yesterday") rather than real dates,
+ * so they get synthetic timestamps a second apart in their authored order. That
+ * keeps the demo inbox in its intended order while letting any thread the user
+ * actually replies to overtake it.
+ */
+const seedConversations = (): ChatConversation[] => {
+  const base = Date.now();
+  return MOCK_CONVERSATIONS.map((c, idx) => ({ ...c, updatedAt: base - idx * 1000 }));
+};
+
+/**
+ * The signed-in account. One record, so the navbar, the profile page and the
+ * dashboard greeting cannot drift into naming three different people.
+ *
+ * Name and phone follow what was typed at sign-in or registration and live in
+ * memory only: a reload puts the seeded account back. The photo and password
+ * are the parts worth keeping, and they persist on their own.
+ */
+export interface AccountIdentity {
+  name: string;
+  email: string;
+  phone: string;
+}
+
+const DEFAULT_ACCOUNT: AccountIdentity = {
+  name: 'Kevin Otieno',
+  email: 'kevin.otieno@example.co.ke',
+  phone: '+254 733 214 567',
+};
+
+/**
+ * '0712345678', '+254712345678' or '254 712 345 678' → '+254 712 345 678'.
+ * Returns null for anything that is not nine digits after the country code, so
+ * a half-typed number never replaces the one on the account.
+ */
+const formatKenyanPhone = (raw: string): string | null => {
+  const digits = raw.replace(/\D/g, '');
+  const local = digits.startsWith('254') ? digits.slice(3) : digits.replace(/^0/, '');
+  if (local.length !== 9) return null;
+  return `+254 ${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6)}`;
+};
+
+/** The signed-in account's own avatar, as used by the profile and navbar. */
+const CURRENT_USER_AVATAR =
+  'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=80';
+
+const LOCATIONS_KEY = 'keja-hunt_locations';
+const HOUSE_TYPES_KEY = 'keja-hunt_house_types';
+const SEARCHED_TYPES_KEY = 'keja-hunt_searched_house_types';
+const READ_NOTIFICATIONS_KEY = 'keja-hunt_read_notifications';
+
+/** How many past searches keep producing alerts. */
+const SEARCH_MEMORY_LIMIT = 5;
+
+/** A house type this visitor searched, and when — the cutoff for "new". */
+interface HouseTypeSearch {
+  type: HouseType;
+  /** ISO timestamp. Listings created after this are what gets alerted. */
+  searchedAt: string;
+}
+
+/**
+ * Earlier builds stored a bare list of type names with no timestamp. Those
+ * entries are treated as searched right now, so a returning visitor starts
+ * getting alerts from this point rather than being flooded with the back
+ * catalogue.
+ */
+const normaliseSearches = (raw: unknown[]): HouseTypeSearch[] => {
+  const now = new Date().toISOString();
+  return raw
+    .map(entry => {
+      if (typeof entry === 'string') return { type: entry, searchedAt: now };
+      const e = entry as Partial<HouseTypeSearch>;
+      return e?.type ? { type: e.type, searchedAt: e.searchedAt ?? now } : null;
+    })
+    .filter((e): e is HouseTypeSearch => e !== null);
+};
+
+/** '2026-07-28' → 'Listed 2 weeks ago'. */
+const listedAgo = (isoDate: string): string => {
+  const days = Math.floor((Date.now() - new Date(isoDate).getTime()) / 86_400_000);
+  if (!Number.isFinite(days) || days < 0) return 'Just listed';
+  if (days === 0) return 'Listed today';
+  if (days === 1) return 'Listed yesterday';
+  if (days < 7) return `Listed ${days} days ago`;
+  const weeks = Math.floor(days / 7);
+  if (weeks < 5) return `Listed ${weeks} week${weeks === 1 ? '' : 's'} ago`;
+  const months = Math.floor(days / 30);
+  return `Listed ${months} month${months === 1 ? '' : 's'} ago`;
+};
+
+/**
+ * A stored list replaces the defaults wholesale rather than merging into them,
+ * so an admin deleting a seeded entry does not get it back on the next reload.
+ */
+function loadList<T>(key: string, fallback: T[]): T[] {
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) return parsed as T[];
+    }
+  } catch (e) {
+    console.error(`Failed to parse ${key} from localStorage:`, e);
+  }
+  return fallback;
+}
+
+function saveList<T>(key: string, value: T[]): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (e) {
+    console.error(`Failed to save ${key} to localStorage:`, e);
+  }
+}
+
+const PROFILE_IMAGE_KEY = 'keja-hunt_profile_image';
+const PASSWORD_KEY = 'keja-hunt_password';
+
+function loadValue(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch (e) {
+    console.error(`Failed to read ${key} from localStorage:`, e);
+    return null;
+  }
+}
+
+function saveValue(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch (e) {
+    // A data URL can push the origin over its quota. The upload is rejected
+    // rather than half-applied, so the caller can tell the user.
+    console.error(`Failed to save ${key} to localStorage:`, e);
+    throw e;
+  }
+}
+
+/** What is kept for a password: a random salt and the digest, never the word. */
+interface PasswordRecord {
+  salt: string;
+  hash: string;
+}
+
+const toHex = (buffer: ArrayBuffer): string =>
+  Array.from(new Uint8Array(buffer))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('');
+
+/**
+ * Demo-grade only. A real deployment verifies the password on a server with a
+ * slow KDF; this exists so the account screen can behave correctly — telling a
+ * wrong current password from a right one across a reload — without ever
+ * writing the password itself to disk.
+ */
+const hashPassword = async (password: string, salt: string): Promise<string> => {
+  const bytes = new TextEncoder().encode(`${salt}:${password}`);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return toHex(digest);
+};
+
+const readPasswordRecord = (): PasswordRecord | null => {
+  const raw = loadValue(PASSWORD_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PasswordRecord>;
+    return parsed?.salt && parsed?.hash ? { salt: parsed.salt, hash: parsed.hash } : null;
+  } catch (e) {
+    console.error('Failed to parse the stored password record:', e);
+    return null;
+  }
+};
+
+const AppContext = createContext<AppContextType | undefined>(undefined);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [activePage, setActivePage] = useState<ViewPage>('home');
+  const [properties, setProperties] = useState<Property[]>(PROPERTIES);
+  const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>('prop-1');
+  const [userRole, setUserRole] = useState<UserRole>('tenant');
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [pendingSavePropertyId, setPendingSavePropertyId] = useState<string | null>(null);
+  const [filterState, setFilterState] = useState<FilterState>(initialFilterState);
+  // Starts empty for everyone. The wishlist only ever holds what this account
+  // added itself, so a visitor arrives to a blank list and a bare heart icon.
+  const [savedPropertyIds, setSavedPropertyIds] = useState<string[]>([]);
+  const [currentUser, setCurrentUser] = useState<AccountIdentity>(DEFAULT_ACCOUNT);
+  // Identity that outlives a session: the photo and the password stay put
+  // through a logout, so signing back in does not mean uploading again.
+  const [profileImage, setProfileImageState] = useState<string | null>(() => loadValue(PROFILE_IMAGE_KEY));
+  const [passwordRecord, setPasswordRecord] = useState<PasswordRecord | null>(readPasswordRecord);
+  const [siteReviews, setSiteReviews] = useState<SiteReview[]>(SITE_REVIEWS);
+  const [hasReviewedSite, setHasReviewedSite] = useState<boolean>(false);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [hotRequests, setHotRequests] = useState<HotRequest[]>(MOCK_HOT_REQUESTS);
+
+  // --- Messaging -----------------------------------------------------------
+  // Threads belong to the signed-in account, so they live in memory and are
+  // cleared on logout alongside the wishlist. There is no backend yet: the
+  // other party's reply is simulated so the thread reads as a conversation.
+  const [conversations, setConversations] = useState<ChatConversation[]>(seedConversations);
+  const [activeConversationId, setActiveConversationIdState] = useState<string | null>(null);
+  const replyTimers = React.useRef<number[]>([]);
+
+  useEffect(() => () => {
+    replyTimers.current.forEach(id => window.clearTimeout(id));
+  }, []);
+
+  const nowLabel = () =>
+    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  /**
+   * Every caretaker or landlord this account has a thread with, most recent
+   * first, so replying to someone lifts them back to the top of the list.
+   */
+  const visibleConversations = useMemo(
+    () =>
+      conversations
+        .filter(c => !c.targetRoles || c.targetRoles.includes(userRole))
+        .slice()
+        .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)),
+    [conversations, userRole]
+  );
+
+  /** Opening a thread is what marks it read — the badge must not outlive the click. */
+  const setActiveConversationId = (id: string | null) => {
+    setActiveConversationIdState(id);
+    if (!id) return;
+    setConversations(prev =>
+      prev.map(c =>
+        c.id === id
+          ? { ...c, unreadCount: 0, messages: c.messages.map(m => ({ ...m, seen: true })) }
+          : c
+      )
+    );
+  };
+
+  const appendMessage = (conversationId: string, message: ChatMessage) => {
+    setConversations(prev =>
+      prev.map(c =>
+        c.id === conversationId
+          ? {
+              ...c,
+              messages: [...c.messages, message],
+              lastMessageText: message.text,
+              lastMessageTimestamp: message.timestamp,
+              updatedAt: Date.now(),
+              // Only the other party's message can arrive unread, and only
+              // while the reader is looking at a different thread.
+              unreadCount:
+                message.senderId === 'user-me' || activeConversationId === conversationId
+                  ? 0
+                  : c.unreadCount + 1
+            }
+          : c
+      )
+    );
+  };
+
+  const sendChatMessage = (conversationId: string, text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    if (!isLoggedIn) {
+      setIsAuthModalOpen(true);
+      addToast('Login Required', 'Please log in to message a caretaker or landlord.', 'info');
+      return;
+    }
+
+    appendMessage(conversationId, {
+      id: `m-${Date.now()}`,
+      senderId: 'user-me',
+      senderName: 'You',
+      senderAvatar: profileImage ?? CURRENT_USER_AVATAR,
+      senderRole: userRole,
+      text: trimmed,
+      timestamp: nowLabel(),
+      seen: false
+    });
+
+    // Stand-in for the other side until messaging is served by a backend.
+    const conversation = conversations.find(c => c.id === conversationId);
+    if (!conversation) return;
+
+    const timer = window.setTimeout(() => {
+      appendMessage(conversationId, {
+        id: `m-reply-${Date.now()}`,
+        senderId: conversation.participantId,
+        senderName: conversation.participantName,
+        senderAvatar: conversation.participantAvatar,
+        senderRole: conversation.participantRole,
+        text: conversation.propertyTitle
+          ? `Asante for the message about ${conversation.propertyTitle}. I will get back to you shortly — you can also call me directly.`
+          : 'Asante for the message. I will get back to you shortly — you can also call me directly.',
+        timestamp: nowLabel(),
+        seen: false
+      });
+    }, 1600);
+    replyTimers.current.push(timer);
+  };
+
+  const startOrOpenChat = (participant: ChatParticipant) => {
+    if (!isLoggedIn) {
+      setIsAuthModalOpen(true);
+      addToast('Login Required', 'Please log in to message a caretaker or landlord.', 'info');
+      return;
+    }
+
+    // One thread per person per building: the same caretaker managing two
+    // blocks should not have both buildings' questions in one stream.
+    const existing = conversations.find(
+      c =>
+        c.participantId === participant.id &&
+        (c.propertyId ?? null) === (participant.propertyId ?? null)
+    );
+
+    if (existing) {
+      setActiveConversationId(existing.id);
+      setActivePage('chat');
+      return;
+    }
+
+    const conversation: ChatConversation = {
+      id: `conv-${participant.id}-${participant.propertyId ?? 'general'}`,
+      participantId: participant.id,
+      participantName: participant.name,
+      participantAvatar: participant.avatar ?? '',
+      participantRole: participant.role,
+      participantPhone: participant.phone,
+      propertyId: participant.propertyId,
+      propertyTitle: participant.propertyTitle,
+      unreadCount: 0,
+      lastMessageText: 'No messages yet — say hello.',
+      lastMessageTimestamp: nowLabel(),
+      updatedAt: Date.now(),
+      messages: [],
+      targetRoles: [userRole, 'admin']
+    };
+
+    setConversations(prev => [conversation, ...prev]);
+    setActiveConversationIdState(conversation.id);
+    setActivePage('chat');
+  };
+
+  // House types this visitor has searched and when, most recent first.
+  // Persisted so the alerts survive a reload — "searched before" has to mean
+  // before this visit.
+  const [searchedHouseTypes, setSearchedHouseTypes] = useState<HouseTypeSearch[]>(
+    () => normaliseSearches(loadList<unknown>(SEARCHED_TYPES_KEY, []))
+  );
+  const [readNotificationIds, setReadNotificationIds] = useState<string[]>(
+    () => loadList<string>(READ_NOTIFICATIONS_KEY, [])
+  );
+
+  const [siteContent, setSiteContent] = useState<SiteContent>(() => {
+    try {
+      const saved = localStorage.getItem('keja-hunt_site_content');
+      if (saved) {
+        return { ...DEFAULT_SITE_CONTENT, ...JSON.parse(saved) };
+      }
+    } catch (e) {
+      console.error('Failed to parse site content from localStorage:', e);
+    }
+    return DEFAULT_SITE_CONTENT;
+  });
+
+  const updateSiteContent = (updated: Partial<SiteContent> | ((prev: SiteContent) => SiteContent)) => {
+    setSiteContent(prev => {
+      const next = typeof updated === 'function' ? updated(prev) : { ...prev, ...updated };
+      try {
+        localStorage.setItem('keja-hunt_site_content', JSON.stringify(next));
+      } catch (e) {
+        console.error('Failed to save site content to localStorage:', e);
+      }
+      return next;
+    });
+  };
+
+  const resetSiteContent = () => {
+    setSiteContent(DEFAULT_SITE_CONTENT);
+    try {
+      localStorage.removeItem('keja-hunt_site_content');
+    } catch (e) {
+      console.error('Failed to reset site content in localStorage:', e);
+    }
+  };
+
+  const [locations, setLocations] = useState<LocationArea[]>(
+    () => loadList(LOCATIONS_KEY, DEFAULT_LOCATIONS)
+  );
+  const [houseTypes, setHouseTypes] = useState<HouseTypeDef[]>(
+    () => loadList(HOUSE_TYPES_KEY, DEFAULT_HOUSE_TYPES)
+  );
+
+  /**
+   * Every mutation goes through the functional updater form. Two CRUD calls in
+   * the same event handler (a reorder swaps two rows) would otherwise both read
+   * the same stale array and the second would clobber the first.
+   */
+  const mutateLocations = (fn: (prev: LocationArea[]) => LocationArea[]) => {
+    setLocations(prev => {
+      const next = fn(prev);
+      saveList(LOCATIONS_KEY, next);
+      return next;
+    });
+  };
+
+  const addLocation = (loc: LocationArea) => mutateLocations(prev => [...prev, loc]);
+
+  const updateLocation = (id: string, patch: Partial<LocationArea>) =>
+    mutateLocations(prev => prev.map(l => (l.id === id ? { ...l, ...patch } : l)));
+
+  const deleteLocation = (id: string) =>
+    mutateLocations(prev => prev.filter(l => l.id !== id));
+
+  const resetLocations = () => {
+    setLocations(DEFAULT_LOCATIONS);
+    try {
+      localStorage.removeItem(LOCATIONS_KEY);
+    } catch (e) {
+      console.error('Failed to reset locations in localStorage:', e);
+    }
+  };
+
+  const mutateHouseTypes = (fn: (prev: HouseTypeDef[]) => HouseTypeDef[]) => {
+    setHouseTypes(prev => {
+      const next = fn(prev);
+      saveList(HOUSE_TYPES_KEY, next);
+      return next;
+    });
+  };
+
+  const addHouseType = (type: HouseTypeDef) => mutateHouseTypes(prev => [...prev, type]);
+
+  const updateHouseType = (id: string, patch: Partial<HouseTypeDef>) =>
+    mutateHouseTypes(prev => prev.map(t => (t.id === id ? { ...t, ...patch } : t)));
+
+  /** Rewrites every `order` from the given id sequence in one atomic update. */
+  const reorderHouseTypes = (orderedIds: string[]) =>
+    mutateHouseTypes(prev =>
+      prev.map(t => {
+        const idx = orderedIds.indexOf(t.id);
+        return idx === -1 ? t : { ...t, order: idx };
+      })
+    );
+
+  const deleteHouseType = (id: string) =>
+    mutateHouseTypes(prev => prev.filter(t => t.id !== id));
+
+  const resetHouseTypes = () => {
+    setHouseTypes(DEFAULT_HOUSE_TYPES);
+    try {
+      localStorage.removeItem(HOUSE_TYPES_KEY);
+    } catch (e) {
+      console.error('Failed to reset house types in localStorage:', e);
+    }
+  };
+
+  /** Derived, never stored — no invented numbers to drift out of date. */
+  const locationCounts = useMemo(() => {
+    const idByName = new Map<string, string>();
+    locations.forEach(l => idByName.set(l.name.trim().toLowerCase(), l.id));
+
+    const counts: Record<string, number> = {};
+    locations.forEach(l => { counts[l.id] = 0; });
+
+    properties.forEach(p => {
+      const id = idByName.get((p.location?.area || '').trim().toLowerCase());
+      if (id) counts[id] = (counts[id] || 0) + 1;
+    });
+    return counts;
+  }, [locations, properties]);
+
+  const houseTypeCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    properties.forEach(p => {
+      const key = (p.type || '').trim().toLowerCase();
+      if (key) counts[key] = (counts[key] || 0) + 1;
+    });
+    return counts;
+  }, [properties]);
+
+  const selectedProperty = properties.find(p => p.id === selectedPropertyId) || properties[0];
+
+  // Every search path — hero form, type chips, list-page dropdowns — lands on
+  // filterState.houseType, so recording here catches all of them without each
+  // call site having to remember to log the search.
+  useEffect(() => {
+    const type = filterState.houseType;
+    if (type === 'All') return;
+
+    setSearchedHouseTypes(prev => {
+      // Re-searching the same type resets its cutoff — the visitor has just
+      // seen those results, so only what is posted from now on is news.
+      if (prev[0]?.type === type) return prev;
+      const entry: HouseTypeSearch = { type, searchedAt: new Date().toISOString() };
+      const next = [entry, ...prev.filter(e => e.type !== type)].slice(0, SEARCH_MEMORY_LIMIT);
+      saveList(SEARCHED_TYPES_KEY, next);
+      return next;
+    });
+  }, [filterState.houseType]);
+
+  /**
+   * Alerts are derived, never stored: a hot listing of a type this visitor
+   * searched, posted *after* that search. Anything already on the site when
+   * they searched was in their results, so alerting on it would be noise.
+   *
+   * Only the read flag is persisted, so a listing that stops being hot
+   * simply stops alerting.
+   */
+  const notifications = useMemo<NotificationItem[]>(() => {
+    if (searchedHouseTypes.length === 0) return [];
+
+    return properties
+      .filter(p => {
+        if (!isHotActive(p)) return false;
+        const search = searchedHouseTypes.find(e => e.type === p.type);
+        // String compare works across both stamp formats: a date-only
+        // '2026-08-13' sorts before any timestamp from later that same day.
+        return !!search && p.createdAt > search.searchedAt;
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map(p => ({
+        id: `hot-${p.id}`,
+        title: `New hot ${p.type} in ${p.location.area}`,
+        message: `${p.title} — KSh ${p.priceKsh.toLocaleString()}/mo. Matches your ${p.type} search.`,
+        type: 'hot_match' as const,
+        propertyId: p.id,
+        matchedHouseType: p.type,
+        timestamp: listedAgo(p.createdAt),
+        read: readNotificationIds.includes(`hot-${p.id}`),
+      }));
+  }, [properties, searchedHouseTypes, readNotificationIds]);
+
+  /** Drives the empty-state copy: never searched vs searched but nothing new. */
+  const hasSearchHistory = searchedHouseTypes.length > 0;
+
+  // Open a shared link (`?property=<id>`) straight onto that unit. Runs once on
+  // mount; an id that no longer exists is ignored so the home page still loads.
+  useEffect(() => {
+    const sharedId = new URLSearchParams(window.location.search).get(PROPERTY_PARAM);
+    if (!sharedId) return;
+    if (!PROPERTIES.some(p => p.id === sharedId)) return;
+    setSelectedPropertyId(sharedId);
+    setActivePage('property_details');
+  }, []);
+
+  const resetFilters = () => {
+    setFilterState(initialFilterState);
+  };
+
+  /**
+   * "Show all" widens the search without leaving the area the hunter picked —
+   * that choice is the one thing they rarely want undone. Everything else,
+   * sort order included, goes back to its default.
+   */
+  const showAllInLocation = () => {
+    setFilterState(prev => ({
+      ...initialFilterState,
+      location: prev.location,
+    }));
+  };
+
+  const addSiteReview = (rating: number, listingAccuracy: ListingAccuracy, comment: string): boolean => {
+    if (!isLoggedIn) {
+      addToast('Sign In Required', 'Please log in or register to review keja-hunt.', 'info');
+      setIsAuthModalOpen(true);
+      return false;
+    }
+
+    if (hasReviewedSite) {
+      addToast('Already Reviewed', 'You have already reviewed keja-hunt.', 'error');
+      return false;
+    }
+
+    const newReview: SiteReview = {
+      id: `sr-${Date.now()}`,
+      authorName: 'Verified User',
+      authorAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
+      authorRole: userRole.charAt(0).toUpperCase() + userRole.slice(1),
+      rating,
+      listingAccuracy,
+      comment,
+      date: new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }),
+    };
+
+    setSiteReviews(prev => [newReview, ...prev]);
+    setHasReviewedSite(true);
+    addToast('Review posted', 'Thank you — your review of keja-hunt is now live.', 'success');
+    return true;
+  };
+
+  const login = (role?: UserRole, details?: { name?: string; phone?: string }) => {
+    setIsLoggedIn(true);
+    if (role) setUserRole(role);
+    // Signing in and registering both know who this is, so the account shows
+    // what was typed rather than staying on the seeded placeholder.
+    if (details) {
+      setCurrentUser(prev => ({
+        ...prev,
+        name: details.name?.trim() || prev.name,
+        phone: (details.phone && formatKenyanPhone(details.phone)) || prev.phone,
+      }));
+    }
+    addToast('Welcome Back!', 'Logged in successfully.', 'success');
+    if (pendingSavePropertyId) {
+      const targetId = pendingSavePropertyId;
+      setPendingSavePropertyId(null);
+      if (!savedPropertyIds.includes(targetId)) {
+        setSavedPropertyIds(prev => prev.includes(targetId) ? prev : [...prev, targetId]);
+        addToast('Saved to Wishlist', 'Property added to your saved units.', 'success');
+      }
+    }
+  };
+
+  const setProfileImage = (image: string | null) => {
+    // Storage first: a quota failure must not leave the screen showing a photo
+    // that will be gone on the next reload.
+    saveValue(PROFILE_IMAGE_KEY, image);
+    setProfileImageState(image);
+  };
+
+  const setPassword = async (password: string) => {
+    const salt = toHex(crypto.getRandomValues(new Uint8Array(16)).buffer);
+    const record: PasswordRecord = { salt, hash: await hashPassword(password, salt) };
+    saveValue(PASSWORD_KEY, JSON.stringify(record));
+    setPasswordRecord(record);
+  };
+
+  const verifyPassword = async (password: string) => {
+    if (!passwordRecord) return false;
+    return (await hashPassword(password, passwordRecord.salt)) === passwordRecord.hash;
+  };
+
+  const logout = () => {
+    setIsLoggedIn(false);
+    // The wishlist belongs to the account, not the browser — whoever uses the
+    // app next is a visitor again, with an empty list and a count of zero.
+    setSavedPropertyIds([]);
+    setPendingSavePropertyId(null);
+    // The inbox is account data too — the next visitor must not read it.
+    setConversations(seedConversations());
+    setActiveConversationIdState(null);
+    addToast('Signed Out', 'You have been logged out of your account.', 'info');
+  };
+
+  const toggleSaveProperty = (id: string) => {
+    if (!isLoggedIn) {
+      setPendingSavePropertyId(id);
+      setIsAuthModalOpen(true);
+      addToast('Login or Register Required', 'Please register or log in to save properties to your wishlist.', 'info');
+      return;
+    }
+
+    // The toast lives outside the updater: React re-runs updaters under
+    // StrictMode to surface impurity, which fired the toast twice per save.
+    const alreadySaved = savedPropertyIds.includes(id);
+    setSavedPropertyIds(prev =>
+      alreadySaved ? prev.filter(item => item !== id) : [...prev, id]
+    );
+
+    if (alreadySaved) {
+      addToast('Removed from Favourites', 'Property removed from your saved list.', 'info');
+    } else {
+      addToast('Saved to Wishlist', 'Property added to your wishlist.', 'success');
+    }
+  };
+
+  const isSaved = (id: string) => savedPropertyIds.includes(id);
+
+  const markNotificationRead = (id: string) => {
+    setReadNotificationIds(prev => {
+      if (prev.includes(id)) return prev;
+      const next = [...prev, id];
+      saveList(READ_NOTIFICATIONS_KEY, next);
+      return next;
+    });
+  };
+
+  const addToast = (title: string, message: string, type: 'success' | 'error' | 'info' = 'info') => {
+    const id = `toast-${Date.now()}-${Math.random()}`;
+    setToasts(prev => [...prev, { id, title, message, type }]);
+    setTimeout(() => {
+      removeToast(id);
+    }, 4500);
+  };
+
+  const removeToast = (id: string) => {
+    setToasts(prev => prev.filter(t => t.id !== id));
+  };
+
+  const navigateToProperty = (propertyId: string) => {
+    setSelectedPropertyId(propertyId);
+    setActivePage('property_details');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const updatePropertyInventory = (propertyId: string, inventory: HouseTypeInventory[]) => {
+    setProperties(prev =>
+      prev.map(p => {
+        if (p.id === propertyId) {
+          const totalAvailable = inventory.reduce((sum, item) => sum + (item.availableUnits || 0), 0);
+          const totalBuilding = inventory.reduce((sum, item) => sum + (item.totalUnits || 0), 0);
+          return {
+            ...p,
+            unitInventory: inventory,
+            availableUnitsCount: totalAvailable,
+            totalUnitsInBuilding: totalBuilding > 0 ? totalBuilding : p.totalUnitsInBuilding,
+          };
+        }
+        return p;
+      })
+    );
+  };
+
+  const updatePropertyDetails = (
+    propertyId: string,
+    updatedData: {
+      title?: string;
+      buildingName?: string;
+      floorsCount?: number;
+      area?: string;
+      county?: string;
+      street?: string;
+      totalUnitsInBuilding?: number;
+      unitInventory?: HouseTypeInventory[];
+    }
+  ) => {
+    setProperties(prev =>
+      prev.map(p => {
+        if (p.id === propertyId) {
+          const inventory = updatedData.unitInventory || p.unitInventory || [];
+          const totalAvailable = inventory.length > 0
+            ? inventory.reduce((sum, item) => sum + (item.availableUnits || 0), 0)
+            : p.availableUnitsCount;
+          const totalBuilding = inventory.length > 0
+            ? inventory.reduce((sum, item) => sum + (item.totalUnits || 0), 0)
+            : (updatedData.totalUnitsInBuilding || p.totalUnitsInBuilding);
+
+          return {
+            ...p,
+            title: updatedData.title !== undefined ? updatedData.title : p.title,
+            buildingName: updatedData.buildingName !== undefined ? updatedData.buildingName : p.buildingName,
+            totalUnitsInBuilding: totalBuilding,
+            availableUnitsCount: totalAvailable,
+            unitInventory: inventory.length > 0 ? inventory : p.unitInventory,
+            location: {
+              ...p.location,
+              area: updatedData.area !== undefined ? updatedData.area : p.location.area,
+              county: updatedData.county !== undefined ? updatedData.county : p.location.county,
+              street: updatedData.street !== undefined ? updatedData.street : p.location.street,
+            },
+            houseDetails: {
+              ...p.houseDetails,
+              totalFloors: updatedData.floorsCount !== undefined ? updatedData.floorsCount : p.houseDetails?.totalFloors,
+            }
+          };
+        }
+        return p;
+      })
+    );
+  };
+
+  const addProperty = (newProperty: Property) => {
+    setProperties(prev => [newProperty, ...prev]);
+  };
+
+  const updateListingCard: AppContextType['updateListingCard'] = (propertyId, data) => {
+    setProperties(prev =>
+      prev.map(p => {
+        if (p.id !== propertyId) return p;
+        return {
+          ...p,
+          title: data.title ?? p.title,
+          bedrooms: data.bedrooms ?? p.bedrooms,
+          bathrooms: data.bathrooms ?? p.bathrooms,
+          squareMeters: data.squareMeters ?? p.squareMeters,
+          amenities: data.amenities ?? p.amenities,
+          houseDetails: {
+            ...p.houseDetails,
+            floorNumber: data.floorNumber ?? p.houseDetails.floorNumber,
+          },
+        };
+      })
+    );
+    addToast('Listing Updated', 'The details shown on the listing card have been saved.', 'success');
+  };
+
+  const deleteProperty = (propertyId: string) => {
+    const property = properties.find(p => p.id === propertyId);
+    setProperties(prev => prev.filter(p => p.id !== propertyId));
+    // Anything still pointing at the deleted listing has to let go of it, or
+    // the details page falls back to showing an unrelated house.
+    setSavedPropertyIds(prev => prev.filter(id => id !== propertyId));
+    setHotRequests(prev => prev.filter(r => r.propertyId !== propertyId));
+    if (selectedPropertyId === propertyId) setSelectedPropertyId(null);
+    addToast('Listing Deleted', `${property?.title ?? 'The listing'} has been removed from keja-hunt.`, 'info');
+  };
+
+  /** Caretaker applies to promote a unit. Admin still has to approve and bill. */
+  const requestHotSlot = (propertyId: string, requestedByName: string) => {
+    const property = properties.find(p => p.id === propertyId);
+    if (!property) return;
+
+    if (hotRequests.some(r => r.propertyId === propertyId && r.status === 'pending')) {
+      addToast('Already Pending', 'This unit already has a hot request awaiting admin review.', 'info');
+      return;
+    }
+
+    // Renewing while a run is still going is allowed and encouraged — the new
+    // period stacks onto the days already paid for, so nothing is lost by
+    // renewing early rather than waiting for the slot to lapse.
+    const isRenewal = isHotActive(property);
+
+    const request: HotRequest = {
+      id: `feat-req-${Date.now()}`,
+      propertyId,
+      propertyTitle: property.title,
+      propertyArea: property.location.area,
+      requestedByName,
+      requestedAt: new Date().toISOString(),
+      feeKsh: HOT_FEE_KSH,
+      status: 'pending',
+      isRenewal,
+    };
+
+    setHotRequests(prev => [request, ...prev]);
+    addToast(
+      isRenewal ? 'Renewal Request Sent' : 'Hot Slot Requested',
+      isRenewal
+        ? `Admin will review it. On approval KSh ${HOT_FEE_KSH.toLocaleString()} adds ${HOT_DURATION_DAYS} days on top of the days you have left.`
+        : `Admin will review your request. KSh ${HOT_FEE_KSH.toLocaleString()} is payable on approval for ${HOT_DURATION_DAYS} days on the home page.`,
+      'success'
+    );
+  };
+
+  const approveHotRequest = (requestId: string) => {
+    const request = hotRequests.find(r => r.id === requestId);
+    if (!request || request.status !== 'pending') return;
+
+    const property = properties.find(p => p.id === request.propertyId);
+    // Stacks onto any days still running rather than restarting from today.
+    const expiresAt = nextHotExpiry(property?.hotUntil);
+    const decidedAt = new Date().toISOString();
+
+    setHotRequests(prev =>
+      prev.map(r => (r.id === requestId ? { ...r, status: 'approved' as const, decidedAt, expiresAt } : r))
+    );
+    // The listing carries its own expiry so the marquee, badges and alerts can
+    // all drop it the moment the slot lapses, with nothing left to sweep.
+    setProperties(prev =>
+      prev.map(p => (p.id === request.propertyId ? { ...p, hot: true, hotUntil: expiresAt } : p))
+    );
+
+    addToast(
+      request.isRenewal ? 'Hot Slot Renewed' : 'Hot Slot Approved',
+      request.isRenewal
+        ? `${request.propertyTitle} extended by ${HOT_DURATION_DAYS} days (${hotExpiryLabel(expiresAt).toLowerCase()}). KSh ${request.feeKsh.toLocaleString()} billed.`
+        : `${request.propertyTitle} is now hot for ${HOT_DURATION_DAYS} days. KSh ${request.feeKsh.toLocaleString()} billed to the caretaker.`,
+      'success'
+    );
+  };
+
+  const rejectHotRequest = (requestId: string, adminNote?: string) => {
+    const request = hotRequests.find(r => r.id === requestId);
+    if (!request || request.status !== 'pending') return;
+
+    setHotRequests(prev =>
+      prev.map(r =>
+        r.id === requestId
+          ? { ...r, status: 'rejected' as const, decidedAt: new Date().toISOString(), adminNote }
+          : r
+      )
+    );
+    addToast('Hot Slot Declined', `${request.propertyTitle} was not approved for promotion. No charge applied.`, 'info');
+  };
+
+  return (
+    <AppContext.Provider
+      value={{
+        activePage,
+        setActivePage,
+        properties,
+        selectedPropertyId,
+        selectedProperty,
+        setSelectedPropertyId,
+        userRole,
+        setUserRole,
+        isLoggedIn,
+        setIsLoggedIn,
+        login,
+        logout,
+        isAuthModalOpen,
+        setIsAuthModalOpen,
+        pendingSavePropertyId,
+        setPendingSavePropertyId,
+        filterState,
+        setFilterState,
+        resetFilters,
+        showAllInLocation,
+        savedPropertyIds,
+        toggleSaveProperty,
+        isSaved,
+        currentUser,
+        profileImage,
+        setProfileImage,
+        hasPassword: passwordRecord !== null,
+        setPassword,
+        verifyPassword,
+        siteReviews,
+        hasReviewedSite,
+        addSiteReview,
+        notifications,
+        hasSearchHistory,
+        markNotificationRead,
+        toasts,
+        addToast,
+        removeToast,
+        navigateToProperty,
+        updatePropertyInventory,
+        updatePropertyDetails,
+        addProperty: (newProperty: Property) => setProperties(prev => [newProperty, ...prev]),
+        updateListingCard,
+        deleteProperty,
+        hotRequests,
+        requestHotSlot,
+        approveHotRequest,
+        rejectHotRequest,
+        siteContent,
+        updateSiteContent,
+        resetSiteContent,
+        locations,
+        addLocation,
+        updateLocation,
+        deleteLocation,
+        resetLocations,
+        locationCounts,
+        houseTypes,
+        addHouseType,
+        updateHouseType,
+        reorderHouseTypes,
+        deleteHouseType,
+        resetHouseTypes,
+        houseTypeCounts,
+        conversations,
+        visibleConversations,
+        activeConversationId,
+        setActiveConversationId,
+        sendChatMessage,
+        startOrOpenChat
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+};
+
+export const useApp = () => {
+  const context = useContext(AppContext);
+  if (!context) {
+    throw new Error('useApp must be used within an AppProvider');
+  }
+  return context;
+};

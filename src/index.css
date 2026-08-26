@@ -1,0 +1,280 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --primary: #0B8F4D;
+    --primary-hover: #08733E;
+    --secondary: #25B46B;
+    --accent: #F4B400;
+    --dark: #050A08;
+    --glass: rgba(255, 255, 255, 0.05);
+    --border: rgba(255, 255, 255, 0.1);
+    --bg-light: #F8FAFC;
+    --bg-dark: #050A08;
+    --card-light: #FFFFFF;
+    --card-dark: #0B1410;
+    --text-light: #0F172A;
+    --text-dark: #FFFFFF;
+  }
+
+  html {
+    /* iOS Safari silently inflates text in some layouts, which overflows
+       tightly-packed bars like the header. Desktop browsers never do this,
+       so the effect only shows up on real devices. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    font-family: 'Manrope', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--bg-light);
+    color: var(--text-light);
+    overflow-x: hidden;
+    transition: background-color 0.3s ease, color 0.3s ease;
+  }
+
+  .dark body {
+    background-color: var(--bg-dark);
+    color: var(--text-dark);
+  }
+}
+
+.font-serif-display {
+  font-family: 'Playfair Display', serif;
+}
+
+/* iOS Safari draws <select> as a native menulist whose height comes from its own
+   internal metrics — padding and min-height barely move it, so native selects end
+   up visibly shorter than adjacent custom dropdowns. Removing the native
+   appearance turns it into a normal box we can size, and we redraw the chevron
+   (which appearance:none strips) as a background image. */
+.select-field {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.9rem center;
+  background-size: 14px 14px;
+  padding-right: 2.5rem;
+  line-height: 1.2;
+}
+
+.premium-gradient {
+  background: radial-gradient(circle at top right, rgba(11, 143, 77, 0.15), transparent 50%),
+              radial-gradient(circle at bottom left, rgba(244, 180, 0, 0.06), transparent 50%);
+}
+
+.dark .premium-gradient {
+  background: radial-gradient(circle at top right, rgba(11, 143, 77, 0.22), transparent 55%),
+              radial-gradient(circle at bottom left, rgba(244, 180, 0, 0.08), transparent 55%),
+              #050A08;
+}
+
+.text-gold {
+  color: var(--accent);
+}
+
+/* Glassmorphism effects */
+.glass-panel {
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(203, 213, 225, 0.9);
+  border-radius: 24px;
+  color: var(--text-light);
+}
+
+.dark .glass-panel {
+  background: rgba(15, 23, 42, 0.85);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 24px;
+  color: var(--text-dark);
+}
+
+.glass-card {
+  background: #FFFFFF;
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.05);
+  color: var(--text-light);
+}
+
+.dark .glass-card {
+  background: rgba(11, 20, 16, 0.85);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.6);
+  color: var(--text-dark);
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(11, 143, 77, 0.3);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(11, 143, 77, 0.6);
+}
+
+/* Shimmer / Skeleton loader effect */
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.animate-shimmer {
+  background: linear-gradient(90deg, rgba(226, 232, 240, 0.2) 25%, rgba(226, 232, 240, 0.6) 50%, rgba(226, 232, 240, 0.2) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.8s infinite ease-in-out;
+}
+
+.dark .animate-shimmer {
+  background: linear-gradient(90deg, rgba(30, 41, 59, 0.4) 25%, rgba(51, 65, 85, 0.8) 50%, rgba(30, 41, 59, 0.4) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.8s infinite ease-in-out;
+}
+
+/* Float animations */
+@keyframes float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-8px); }
+}
+
+.animate-float {
+  animation: float 4s ease-in-out infinite;
+}
+
+/* Pulse Glow */
+@keyframes pulseGlow {
+  0%, 100% { box-shadow: 0 0 15px rgba(37, 180, 107, 0.4); }
+  50% { shadow: 0 0 25px rgba(244, 180, 0, 0.6); }
+}
+
+.animate-glow {
+  animation: pulseGlow 3s infinite ease-in-out;
+}
+
+
+/* Horizontal chip rails scroll by swipe or arrow button; the native bar would
+   otherwise sit under the chips on desktop. */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Hero entry animation.
+   Driven by CSS rather than a requestAnimationFrame loop: browsers throttle rAF
+   in a backgrounded or unfocused tab, so a JS-driven fade leaves the element
+   pinned at opacity 0 — the headline and the whole search card stay invisible
+   and unclickable until something forces a repaint. A CSS animation advances on
+   the document timeline instead, so it has finished by the time the tab is
+   looked at. */
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--hero-rise-from, 20px));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.hero-rise {
+  animation: hero-rise 500ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* No animation at all still leaves the content in its visible resting state. */
+@media (prefers-reduced-motion: reduce) {
+  .hero-rise {
+    animation: none;
+  }
+}
+
+/*
+ * Timer bar under the promoted-unit marquee. A CSS animation rather than a
+ * motion value so hover can freeze it mid-run with animation-play-state —
+ * a JS-driven bar would have to track and resume its own remaining time.
+ *
+ * The animation lives on the class, not an inline style: React rewrites the
+ * style attribute on every render, and each rewrite restarted the animation,
+ * pinning the bar at zero. Only the data attribute changes now.
+ */
+@keyframes marquee-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.marquee-progress {
+  animation: marquee-progress var(--marquee-duration, 4200ms) linear forwards;
+}
+
+.marquee-progress[data-paused='true'] {
+  animation-play-state: paused;
+}
+
+/* A frozen full-width bar is honest: nothing is counting down while paused. */
+@media (prefers-reduced-motion: reduce) {
+  .marquee-progress {
+    animation: none;
+    transform: scaleX(1);
+  }
+}
+
+/*
+ * Heartbeat on the walkthrough button's play icon: two quick beats and a rest,
+ * the way a pulse actually reads, rather than a single even throb. Scale only —
+ * the icon sits in a flex row, so animating anything that changes layout would
+ * shift the label beside it.
+ */
+@keyframes heartbeat {
+  0%,
+  40%,
+  100% {
+    transform: scale(1);
+  }
+  10% {
+    transform: scale(1.28);
+  }
+  20% {
+    transform: scale(1);
+  }
+  30% {
+    transform: scale(1.18);
+  }
+}
+
+.heartbeat {
+  animation: heartbeat 1.8s ease-in-out infinite;
+  transform-origin: center;
+}
+
+/* The icon still reads as a play control standing still. */
+@media (prefers-reduced-motion: reduce) {
+  .heartbeat {
+    animation: none;
+  }
+}

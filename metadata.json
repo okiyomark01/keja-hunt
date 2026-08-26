@@ -1,0 +1,6 @@
+{
+  "name": "keja-hunt",
+  "description": "Kenya's premier rental marketplace connecting tenants, landlords, and caretakers with verified properties across Nairobi and major towns.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

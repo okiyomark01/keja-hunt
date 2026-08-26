@@ -1,0 +1,653 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { useApp } from '../../context/AppContext';
+import { useTheme } from '../../context/ThemeContext';
+import {
+  Home, Search, Bell, Heart, Sun, Moon, Menu, X, ChevronDown, Shield,
+  House, Key, Settings, User, LogOut, MessageSquare, Sparkles, PlusCircle, LogIn,
+  MapPin, LayoutGrid, Compass
+} from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+import { UserRole, ViewPage } from '../../types';
+import { ProfilePhoto } from './ProfilePhoto';
+
+/** Under the avatar there is only room for one word. */
+const firstName = (full: string) => full.trim().split(/\s+/)[0];
+
+/**
+ * Idle state for a row in the mobile sheet. Hover/press has to read against a
+ * near-white panel, so it takes a solid emerald-100 fill and a ring rather than
+ * the barely-there emerald-50 wash; `active:` carries the same signal on touch,
+ * where there is no hover at all.
+ */
+const MOBILE_ROW_IDLE =
+  'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 ring-1 ring-transparent ' +
+  'hover:bg-emerald-100 hover:text-emerald-800 hover:ring-emerald-400 ' +
+  'active:bg-emerald-200 active:text-emerald-900 ' +
+  'dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200 dark:hover:ring-emerald-500/50 ' +
+  'dark:active:bg-emerald-500/30 dark:active:text-emerald-100';
+
+/** Current page: already high-contrast, but keep the press feedback consistent. */
+const MOBILE_ROW_ACTIVE =
+  'bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white ring-1 ring-emerald-500/50';
+
+/** The two browse destinations that sit under the single "Explore homes" row. */
+const BROWSE_LINKS = [
+  { page: 'locations' as ViewPage, label: 'By location', Icon: MapPin },
+  { page: 'house_types' as ViewPage, label: 'By type', Icon: LayoutGrid },
+];
+
+export const Navbar: React.FC = () => {
+  const {
+    activePage,
+    setActivePage,
+    userRole,
+    setUserRole,
+    isLoggedIn,
+    logout,
+    savedPropertyIds,
+    notifications,
+    hasSearchHistory,
+    markNotificationRead,
+    navigateToProperty,
+    addToast,
+    siteContent,
+    currentUser
+  } = useApp();
+  const { theme, toggleTheme } = useTheme();
+
+  // The bar thins out over scrolled content and returns to a solid fill at the
+  // top, so it never competes with the hero but still reads as a surface.
+  const [isScrolled, setIsScrolled] = useState(false);
+  // While the page is actually moving — either direction — the fill drops
+  // further still, so content reads through the bar during the scroll and the
+  // surface comes back once the page settles.
+  const [isScrolling, setIsScrolling] = useState(false);
+
+  useEffect(() => {
+    let settleTimer: ReturnType<typeof setTimeout>;
+    const handleScroll = () => {
+      setIsScrolled(window.scrollY > 8);
+      setIsScrolling(true);
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => setIsScrolling(false), 220);
+    };
+    setIsScrolled(window.scrollY > 8); // A reload can restore a scrolled position.
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      clearTimeout(settleTimer);
+      window.removeEventListener('scroll', handleScroll);
+    };
+  }, []);
+
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isBrowseOpen, setIsBrowseOpen] = useState(false);
+
+  /** Highlight the collapsed parent when the current page is one of its children. */
+  const isBrowseSectionActive = BROWSE_LINKS.some((link) => link.page === activePage);
+
+  /** Open the group on entry when it owns the current page; collapse on close. */
+  useEffect(() => {
+    if (isMobileMenuOpen) setIsBrowseOpen(isBrowseSectionActive);
+    else setIsBrowseOpen(false);
+  }, [isMobileMenuOpen, isBrowseSectionActive]);
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+
+  const notificationsRef = useRef<HTMLDivElement>(null);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+  const mobileMenuRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (notificationsRef.current && !notificationsRef.current.contains(target)) {
+        setIsNotificationsOpen(false);
+      }
+      if (userMenuRef.current && !userMenuRef.current.contains(target)) {
+        setIsUserMenuOpen(false);
+      }
+      // The mobile menu is a dropdown now, so tapping the page should dismiss it.
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(target)) {
+        setIsMobileMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, []);
+
+  const unreadCount = notifications.filter(n => !n.read).length;
+
+  // Messages is deliberately absent: it is account-scoped, so it lives in the
+  // avatar menu next to Dashboard and Profile rather than being repeated in the
+  // public nav bar.
+  const navLinks: { label: string; page: ViewPage }[] = [
+    { label: 'Show All', page: 'property_list' },
+    { label: 'About', page: 'about' },
+    { label: 'Contact', page: 'contact' },
+  ];
+
+  // Same fill as .glass-panel but a gentler radius, and only a bottom border —
+  // the shared class rings all four sides, which drew a pale line across the
+  // top of the bar.
+  return (
+    <header
+      ref={mobileMenuRef}
+      className={`sticky top-0 z-40 w-full rounded-xl text-slate-900 dark:text-white border-b transition-all duration-300 ${
+        isScrolling
+          ? 'bg-white/25 dark:bg-slate-900/20 backdrop-blur-xl border-slate-200/20 dark:border-slate-800/25'
+          : isScrolled
+            ? 'bg-white/55 dark:bg-slate-900/45 backdrop-blur-2xl border-slate-200/30 dark:border-slate-800/40 shadow-sm'
+            : 'bg-white/85 dark:bg-slate-900/70 backdrop-blur-xl border-slate-200/50 dark:border-slate-800/70'
+      }`}
+    >
+      {/* Dismiss layer. The document `mousedown` handler above already closed
+          the menu on an outside tap, but the tap carried on to whatever sat
+          under it — dismissing the menu over a listing opened that listing.
+          This absorbs it instead. Transparent by design: it changes the
+          behaviour, not the look.
+
+          Deliberately `absolute`, not `fixed`: the header's `backdrop-blur`
+          makes it the containing block for fixed descendants, so `fixed
+          inset-0` collapsed to the 375x48 header box instead of the viewport.
+          Centred on the header because the header is inset a couple of px.
+
+          First child and no z-index on purpose — the bar below it and the
+          panel (z-50) both paint over it, so the toggle and the menu items
+          stay clickable while everything else is covered. */}
+      {isMobileMenuOpen && (
+        <div
+          className="lg:hidden absolute top-0 left-1/2 -translate-x-1/2 w-screen h-[100dvh]"
+          onClick={() => setIsMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      <div className="w-full px-2 sm:px-6 lg:px-8 xl:px-10 h-12 flex items-center justify-between gap-2 sm:gap-3">
+        {/* Logo */}
+        <div
+          onClick={() => setActivePage('home')}
+          className="flex items-center gap-2 sm:gap-2.5 cursor-pointer group min-w-0"
+        >
+          <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-emerald-700 via-emerald-600 to-emerald-500 shadow-md shadow-emerald-600/20 group-hover:scale-105 transition-transform flex-shrink-0 flex items-center justify-center">
+            <House className="w-[18px] h-[18px] text-white" strokeWidth={2.25} />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1 leading-none min-w-0">
+              {/* The brand name contains a hyphen, which CSS treats as a valid
+                  line-break opportunity — without nowrap it splits into
+                  "keja-" / "hunt" on narrow phones. */}
+              {/* Below 360px four 44px touch targets leave no room for the
+                  wordmark; the logo mark alone carries the brand there, and
+                  tapping it still goes home. */}
+              <span className="hidden min-[360px]:inline text-[15px] sm:text-base font-extrabold tracking-tight text-slate-900 dark:text-white truncate">
+                {siteContent.header.brandName}
+              </span>
+              {/* Fits on every current iPhone (375px and up); dropped below
+                  that so the bar never overflows on 320/360px devices. */}
+              <span className="hidden min-[375px]:inline-block px-1 py-0.2 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 text-[9px] font-extrabold uppercase tracking-wider border border-amber-500/30">
+                KE
+              </span>
+            </div>
+            <p className="text-[9px] font-medium text-slate-500 dark:text-slate-400 tracking-wider uppercase leading-none mt-0.5 hidden xl:block">
+              {siteContent.header.tagline}
+            </p>
+          </div>
+        </div>
+
+        {/* Desktop Links */}
+        <nav className="hidden lg:flex items-center gap-0.5 bg-slate-100/80 dark:bg-slate-800/60 p-1 rounded-xl border border-slate-200/50 dark:border-slate-700/50">
+          {navLinks.map((link) => {
+            const isActive = activePage === link.page;
+            return (
+              <button
+                key={link.page}
+                onClick={() => setActivePage(link.page)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+                  isActive
+                    ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/30'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-white/50 dark:hover:bg-slate-700/50'
+                }`}
+              >
+                {link.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Right Actions Block */}
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          {/* Favourites Shortcut — lives in the header at every width; the bottom
+              tab bar gives its old phone slot to the browse group instead. */}
+          <button
+            onClick={() => setActivePage('favourites')}
+            className="relative flex items-center justify-center w-11 h-11 sm:w-9 sm:h-9 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            title="Wishlist"
+          >
+            <Heart className="w-4 h-4 text-rose-500" />
+            {savedPropertyIds.length > 0 && (
+              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center border-2 border-white dark:border-slate-900">
+                {savedPropertyIds.length}
+              </span>
+            )}
+          </button>
+
+          {/* Notifications Toggle */}
+          <div className="relative" ref={notificationsRef}>
+            <button
+              onClick={() => setIsNotificationsOpen(!isNotificationsOpen)}
+              className="relative flex items-center justify-center w-11 h-11 sm:w-9 sm:h-9 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-white text-[9px] font-extrabold flex items-center justify-center border-2 border-white dark:border-slate-900 animate-pulse">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+
+            <AnimatePresence>
+              {isNotificationsOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 10 }}
+                  className="absolute right-0 mt-2 w-80 rounded-2xl glass-card p-3 shadow-2xl border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 z-50 space-y-2"
+                >
+                  <div className="flex items-center justify-between px-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <h4 className="text-xs font-bold text-slate-900 dark:text-white">Hot Houses For You</h4>
+                    <span className="text-[10px] text-emerald-600 font-semibold">{unreadCount} unread</span>
+                  </div>
+                  <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
+                    {notifications.length === 0 ? (
+                      <div className="p-4 text-center text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                        {hasSearchHistory
+                          ? 'No new hot houses since your last search. We will alert you here the moment a caretaker posts one matching what you searched.'
+                          : 'Nothing yet. Search for a house type and we will alert you here when a hot house of that type is posted.'}
+                      </div>
+                    ) : (
+                      notifications.map((n) => (
+                        <button
+                          key={n.id}
+                          onClick={() => {
+                            markNotificationRead(n.id);
+                            setIsNotificationsOpen(false);
+                            navigateToProperty(n.propertyId);
+                          }}
+                          className={`w-full text-left p-2.5 rounded-xl text-xs cursor-pointer transition-colors ${
+                            n.read ? 'bg-transparent text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800/60' : 'bg-emerald-50/80 dark:bg-emerald-950/40 text-slate-800 dark:text-slate-200 border-l-2 border-emerald-500'
+                          }`}
+                        >
+                          <div className="font-semibold text-slate-900 dark:text-white">{n.title}</div>
+                          <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">{n.message}</div>
+                          <div className="text-[9px] text-slate-400 mt-1">{n.timestamp}</div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* Theme Toggle Button */}
+          <button
+            onClick={toggleTheme}
+            className="hidden sm:flex relative items-center justify-center w-9 h-9 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            title="Toggle Light / Dark theme"
+          >
+            {theme === 'dark' ? (
+              <Sun className="w-4 h-4 text-amber-400" />
+            ) : (
+              <Moon className="w-4 h-4 text-slate-700" />
+            )}
+          </button>
+
+          {/* User Profile Avatar with Dropdown or Sign In Button */}
+          {isLoggedIn ? (
+            <div className="relative hidden sm:block" ref={userMenuRef}>
+              <button
+                onClick={() => {
+                  setIsUserMenuOpen(!isUserMenuOpen);
+                  setIsNotificationsOpen(false);
+                }}
+                className="flex items-center gap-1.5 h-11 sm:h-9 px-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus:outline-none group"
+                title={`${currentUser.name} — signed in as ${userRole}`}
+              >
+                <span className="flex flex-col items-center gap-0.5 flex-shrink-0">
+                  <span className="w-8 h-8 rounded-lg overflow-hidden border-2 border-emerald-500/60 shadow-sm block group-hover:border-emerald-500 transition-colors">
+                    <ProfilePhoto className="w-full h-full" iconClassName="w-4 h-4" />
+                  </span>
+                  {/* First name only — a full name is wider than the avatar,
+                      and the menu below carries the full name, email and role. */}
+                  <span className="max-w-[3.25rem] text-[9px] font-bold leading-none text-slate-600 dark:text-slate-300 truncate">
+                    {firstName(currentUser.name)}
+                  </span>
+                </span>
+                <ChevronDown className={`w-3.5 h-3.5 text-slate-500 transition-transform duration-200 ${isUserMenuOpen ? 'rotate-180 text-emerald-600' : ''}`} />
+              </button>
+
+              <AnimatePresence>
+                {isUserMenuOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                    transition={{ duration: 0.15, ease: 'easeOut' }}
+                    className="absolute right-0 mt-2 w-64 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xl shadow-slate-900/10 dark:shadow-slate-950/50 p-2 z-50 text-slate-800 dark:text-slate-100"
+                  >
+                    {/* User Card Header */}
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 mb-1 flex items-center gap-3">
+                      <ProfilePhoto
+                        className="w-10 h-10 rounded-lg border border-emerald-500/40 flex-shrink-0"
+                        iconClassName="w-5 h-5"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                          {currentUser.name}
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                          {currentUser.email}
+                        </div>
+                        <div className="mt-1 flex items-center gap-1">
+                          <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 text-[9px] font-extrabold capitalize border border-emerald-200 dark:border-emerald-800/60">
+                            {userRole}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Menu Items */}
+                    <div className="space-y-0.5">
+                      <button
+                        onClick={() => {
+                          if (userRole === 'tenant') setActivePage('tenant_dashboard');
+                          else if (userRole === 'landlord') setActivePage('landlord_dashboard');
+                          else if (userRole === 'caretaker') setActivePage('caretaker_dashboard');
+                          else setActivePage('admin_dashboard');
+                          setIsUserMenuOpen(false);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/50 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors group"
+                      >
+                        <div className="p-1 rounded-md bg-emerald-100/70 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 group-hover:scale-105 transition-transform">
+                          <Home className="w-3.5 h-3.5" />
+                        </div>
+                        <div className="flex-1 text-left">
+                          <span>Dashboard</span>
+                          <span className="block text-[10px] text-slate-400 font-normal">
+                            {userRole === 'tenant' ? 'Tenant Command Center' : userRole === 'landlord' ? 'Properties & Leases' : userRole === 'caretaker' ? 'Maintenance & Tenants' : 'System Overview'}
+                          </span>
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          setActivePage('profile');
+                          setIsUserMenuOpen(false);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/50 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors group"
+                      >
+                        <div className="p-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                          <User className="w-3.5 h-3.5" />
+                        </div>
+                        <div className="flex-1 text-left">
+                          <span>My Profile</span>
+                          <span className="block text-[10px] text-slate-400 font-normal">Account settings & verification</span>
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          setActivePage('chat');
+                          setIsUserMenuOpen(false);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/50 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors group"
+                      >
+                        <div className="p-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                          <MessageSquare className="w-3.5 h-3.5" />
+                        </div>
+                        <div className="flex-1 text-left">
+                          <span>Messages</span>
+                          <span className="block text-[10px] text-slate-400 font-normal">Direct inquiries & chats</span>
+                        </div>
+                      </button>
+                    </div>
+
+                    <div className="my-1.5 border-t border-slate-100 dark:border-slate-800/80" />
+
+                    <button
+                      onClick={() => {
+                        setIsUserMenuOpen(false);
+                        logout();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                    >
+                      <div className="p-1 rounded-md bg-rose-100/70 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400">
+                        <LogOut className="w-3.5 h-3.5" />
+                      </div>
+                      <span>Sign Out</span>
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          ) : (
+            /* Hidden below lg — on mobile Login lives in the dropdown instead. */
+            <button
+              onClick={() => setActivePage('login')}
+              className="hidden lg:flex px-3 sm:px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md transition-all items-center gap-1.5 shrink-0"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Login</span>
+            </button>
+          )}
+
+          {/* Mobile Menu Toggle */}
+          <button
+            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+            className="lg:hidden flex items-center justify-center w-11 h-11 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+          >
+            {isMobileMenuOpen ? <X className="w-5 h-5 sm:w-6 sm:h-6" /> : <Menu className="w-5 h-5 sm:w-6 sm:h-6" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile menu — drops from the toggle over half the screen, rather than
+          pushing the page down with a full-width panel.
+
+          The height stops the panel just above the bottom tab bar instead of
+          running under it: 7.5rem is the panel's own top offset plus the bar's
+          50px, the 0.5rem it floats in, and a small cushion. The bar is
+          `sm:hidden`, so from `sm` the panel only clears the header.
+
+          Opaque, not `bg-white/95` + `backdrop-blur`: the page showed through
+          the menu and made it hard to read against listing photos. */}
+      {/* Deliberately NOT wrapped in <AnimatePresence>. Its exit never
+          completed here: the panel stayed in the DOM at opacity 0 and went on
+          swallowing taps across half the screen long after the menu had
+          visually closed — tapping the page did nothing until the menu was
+          reopened and closed again. Neither a key nor animating
+          `pointerEvents` fixed it (motion does not animate that property), so
+          the panel is now plainly conditional and React unmounts it outright.
+          The cost is losing the 0.15s fade-out; the entrance still animates. */}
+      {isMobileMenuOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: -8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.15, ease: 'easeOut' }}
+            className="lg:hidden absolute right-3 sm:right-6 top-full mt-2 w-1/2 min-w-[190px] max-w-xs h-[calc(100dvh-7.5rem-env(safe-area-inset-bottom))] sm:h-[calc(100dvh-4.5rem)] origin-top-right rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-3 flex flex-col gap-3 overflow-y-auto z-50"
+          >
+            <div className="flex items-center justify-between gap-2 shrink-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                Menu
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsMobileMenuOpen(false)}
+                aria-label="Close menu"
+                className="w-8 h-8 -mr-1 rounded-lg flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              {isLoggedIn && (
+                <>
+                  <button
+                    onClick={() => {
+                      if (userRole === 'tenant') setActivePage('tenant_dashboard');
+                      else if (userRole === 'landlord') setActivePage('landlord_dashboard');
+                      else if (userRole === 'caretaker') setActivePage('caretaker_dashboard');
+                      else setActivePage('admin_dashboard');
+                      setIsMobileMenuOpen(false);
+                    }}
+                    className="px-3 py-2.5 rounded-xl text-xs font-bold text-left bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-2 shadow-sm transition-colors"
+                  >
+                    <Home className="w-3.5 h-3.5" />
+                    <span>Dashboard</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setActivePage('profile');
+                      setIsMobileMenuOpen(false);
+                    }}
+                    className={`px-3 py-2.5 rounded-xl text-xs font-semibold text-left flex items-center gap-2 transition-all duration-150 ${MOBILE_ROW_IDLE}`}
+                  >
+                    <User className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>My Profile</span>
+                  </button>
+                </>
+              )}
+
+              {navLinks.map((link) => (
+                <button
+                  key={link.page}
+                  onClick={() => {
+                    setActivePage(link.page);
+                    setIsMobileMenuOpen(false);
+                  }}
+                  className={`px-3 py-2.5 rounded-xl text-xs font-semibold text-left transition-all duration-150 ${
+                    activePage === link.page
+                      ? MOBILE_ROW_ACTIVE
+                      : MOBILE_ROW_IDLE
+                  }`}
+                >
+                  {link.label}
+                </button>
+              ))}
+
+              {/* Browse entry points that used to be sections on the landing
+                  page. Both live under one collapsible row so the sheet keeps a
+                  single "browse" affordance instead of two competing ones.
+                  Hidden on phones, where the bottom tab bar carries it. */}
+              <div className="hidden sm:flex flex-col gap-2">
+                <button
+                  onClick={() => setIsBrowseOpen((open) => !open)}
+                  aria-expanded={isBrowseOpen}
+                  className={`px-3 py-2.5 rounded-xl text-xs font-semibold text-left transition-all duration-150 flex items-center gap-2 ${
+                    isBrowseSectionActive && !isBrowseOpen
+                      ? MOBILE_ROW_ACTIVE
+                      : MOBILE_ROW_IDLE
+                  }`}
+                >
+                  <Compass
+                    className={`w-3.5 h-3.5 ${
+                      isBrowseSectionActive && !isBrowseOpen
+                        ? 'text-white'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  />
+                  <span>Explore homes</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 ml-auto transition-transform duration-150 ${
+                      isBrowseOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                <AnimatePresence initial={false}>
+                  {isBrowseOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.15, ease: 'easeOut' }}
+                      className="overflow-hidden"
+                    >
+                      <div className="flex flex-col gap-2 pl-3 border-l border-slate-200 dark:border-slate-700 ml-1.5">
+                        {BROWSE_LINKS.map(({ page, label, Icon }) => (
+                          <button
+                            key={page}
+                            onClick={() => {
+                              setActivePage(page);
+                              setIsMobileMenuOpen(false);
+                            }}
+                            className={`px-3 py-2.5 rounded-xl text-xs font-semibold text-left transition-all duration-150 flex items-center gap-2 ${
+                              activePage === page
+                                ? MOBILE_ROW_ACTIVE
+                                : MOBILE_ROW_IDLE
+                            }`}
+                          >
+                            <Icon
+                              className={`w-3.5 h-3.5 ${
+                                activePage === page
+                                  ? 'text-white'
+                                  : 'text-emerald-600 dark:text-emerald-400'
+                              }`}
+                            />
+                            <span>{label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
+
+            {/* Theme lives here on phones: the header row cannot fit another
+                44px target without crushing the brand. */}
+            <button
+              onClick={toggleTheme}
+              /* The visible label is just the destination — "Dark mode" — but a
+                 screen reader hearing that alone cannot tell a state from an
+                 action, so the full phrasing stays in the accessible name. */
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              className={`sm:hidden px-3 py-2.5 rounded-xl text-xs font-semibold text-left flex items-center gap-2 transition-all duration-150 ${MOBILE_ROW_IDLE}`}
+            >
+              {theme === 'dark'
+                ? <Sun className="w-3.5 h-3.5 text-amber-400" />
+                : <Moon className="w-3.5 h-3.5 text-emerald-600" />}
+              <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
+            </button>
+
+            {/* Foot of the sheet: Login for a visitor, active persona once they
+                are signed in — a signed-out visitor has no persona yet. */}
+            {isLoggedIn ? (
+              <div className="mt-auto pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between flex-wrap gap-x-2 gap-y-1">
+                <span className="text-xs font-semibold text-slate-500">Active Persona:</span>
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-xs font-bold capitalize">
+                  {userRole}
+                </span>
+              </div>
+            ) : (
+              <button
+                onClick={() => {
+                  setActivePage('login');
+                  setIsMobileMenuOpen(false);
+                }}
+                className="mt-auto px-3 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Login</span>
+              </button>
+            )}
+          </motion.div>
+      )}
+    </header>
+  );
+};
