@@ -33,7 +33,7 @@ interface AppContextType {
   setUserRole: (role: UserRole) => void;
   isLoggedIn: boolean;
   setIsLoggedIn: (loggedIn: boolean) => void;
-  login: (role?: UserRole, details?: { name?: string; phone?: string }) => void;
+  login: (role?: UserRole, details?: { name?: string; email?: string; phone?: string }) => void;
   logout: () => void;
   isAuthModalOpen: boolean;
   setIsAuthModalOpen: (open: boolean) => void;
@@ -49,6 +49,8 @@ interface AppContextType {
   isSaved: (id: string) => boolean;
   /** Who is signed in: the one record the whole app reads names from. */
   currentUser: AccountIdentity;
+  /** Updates the signed-in account's own details. Blank fields are ignored. */
+  updateAccount: (details: Partial<Pick<AccountIdentity, 'name' | 'email' | 'phone'>>) => void;
   /** The account's own photo as a data URL, or null while it is the default. */
   profileImage: string | null;
   /** Pass null to go back to the default silhouette. Throws if storage is full. */
@@ -65,7 +67,7 @@ interface AppContextType {
   hasSearchHistory: boolean;
   markNotificationRead: (id: string) => void;
   toasts: ToastMessage[];
-  addToast: (title: string, message: string, type?: 'success' | 'error' | 'info') => void;
+  addToast: (title: string, message: string, type?: 'success' | 'error' | 'info', onSelect?: () => void) => void;
   removeToast: (id: string) => void;
   navigateToProperty: (propertyId: string) => void;
   updatePropertyInventory: (propertyId: string, inventory: HouseTypeInventory[]) => void;
@@ -165,20 +167,28 @@ const seedConversations = (): ChatConversation[] => {
  * The signed-in account. One record, so the navbar, the profile page and the
  * dashboard greeting cannot drift into naming three different people.
  *
- * Name and phone follow what was typed at sign-in or registration and live in
- * memory only: a reload puts the seeded account back. The photo and password
- * are the parts worth keeping, and they persist on their own.
+ * Name, email and phone follow what was typed at sign-in or registration, and
+ * the role is fixed at registration. The whole record persists under
+ * ACCOUNT_KEY, so an edit survives a reload; the photo and password persist
+ * separately under their own keys.
  */
 export interface AccountIdentity {
   name: string;
   email: string;
   phone: string;
+  /**
+   * Assigned at registration and fixed thereafter. Signing in reads this
+   * rather than asking, so a tenant cannot arrive as a caretaker by picking a
+   * different tab on the login screen.
+   */
+  role: UserRole;
 }
 
 const DEFAULT_ACCOUNT: AccountIdentity = {
   name: 'Kevin Otieno',
   email: 'kevin.otieno@example.co.ke',
   phone: '+254 733 214 567',
+  role: 'tenant',
 };
 
 /**
@@ -267,6 +277,7 @@ function saveList<T>(key: string, value: T[]): void {
   }
 }
 
+const ACCOUNT_KEY = 'keja-hunt_account';
 const PROFILE_IMAGE_KEY = 'keja-hunt_profile_image';
 const PASSWORD_KEY = 'keja-hunt_password';
 
@@ -340,7 +351,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Starts empty for everyone. The wishlist only ever holds what this account
   // added itself, so a visitor arrives to a blank list and a bare heart icon.
   const [savedPropertyIds, setSavedPropertyIds] = useState<string[]>([]);
-  const [currentUser, setCurrentUser] = useState<AccountIdentity>(DEFAULT_ACCOUNT);
+  const [currentUser, setCurrentUser] = useState<AccountIdentity>(() => {
+    // Merged onto the default rather than replacing it, so a stored record
+    // written before a field existed still yields a complete account.
+    const stored = loadValue(ACCOUNT_KEY);
+    if (!stored) return DEFAULT_ACCOUNT;
+    try {
+      return { ...DEFAULT_ACCOUNT, ...JSON.parse(stored) as Partial<AccountIdentity> };
+    } catch {
+      return DEFAULT_ACCOUNT;
+    }
+  });
   // Identity that outlives a session: the photo and the password stay put
   // through a logout, so signing back in does not mean uploading again.
   const [profileImage, setProfileImageState] = useState<string | null>(() => loadValue(PROFILE_IMAGE_KEY));
@@ -746,16 +767,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
-  const login = (role?: UserRole, details?: { name?: string; phone?: string }) => {
+  /**
+   * `role` is passed by registration only, where it is chosen once and becomes
+   * part of the account. Signing in passes nothing and inherits whatever the
+   * account already holds.
+   */
+  const login = (role?: UserRole, details?: { name?: string; email?: string; phone?: string }) => {
     setIsLoggedIn(true);
-    if (role) setUserRole(role);
+    setUserRole(role ?? currentUser.role);
     // Signing in and registering both know who this is, so the account shows
     // what was typed rather than staying on the seeded placeholder.
-    if (details) {
-      setCurrentUser(prev => ({
+    if (role || details) {
+      setCurrentUser(prev => persistAccount({
         ...prev,
-        name: details.name?.trim() || prev.name,
-        phone: (details.phone && formatKenyanPhone(details.phone)) || prev.phone,
+        role: role ?? prev.role,
+        name: details?.name?.trim() || prev.name,
+        email: details?.email?.trim() || prev.email,
+        phone: (details?.phone && formatKenyanPhone(details.phone)) || prev.phone,
       }));
     }
     addToast('Welcome Back!', 'Logged in successfully.', 'success');
@@ -767,6 +795,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addToast('Saved to Wishlist', 'Property added to your saved units.', 'success');
       }
     }
+  };
+
+  /** Single writer for the stored account, so every path persists the same way. */
+  const persistAccount = (next: AccountIdentity) => {
+    try {
+      saveValue(ACCOUNT_KEY, JSON.stringify(next));
+    } catch {
+      // Quota is the only realistic failure and the account is tiny; the
+      // change still applies for this session.
+    }
+    return next;
+  };
+
+  /**
+   * Note the type: name, email and phone only. `role` is deliberately not
+   * reachable here — the profile screen must not be able to change it.
+   */
+  const updateAccount = (details: Partial<Pick<AccountIdentity, 'name' | 'email' | 'phone'>>) => {
+    setCurrentUser(prev => {
+      const next: AccountIdentity = {
+        ...prev,
+        // Trimmed, and a field left blank keeps what was there — the form must
+        // not be able to wipe a name by submitting an empty box.
+        name: details.name?.trim() || prev.name,
+        email: details.email?.trim() || prev.email,
+        phone: details.phone?.trim() ? formatKenyanPhone(details.phone) : prev.phone,
+      };
+      return persistAccount(next);
+    });
   };
 
   const setProfileImage = (image: string | null) => {
@@ -833,9 +890,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const addToast = (title: string, message: string, type: 'success' | 'error' | 'info' = 'info') => {
+  const addToast = (title: string, message: string, type: 'success' | 'error' | 'info' = 'info', onSelect?: () => void) => {
     const id = `toast-${Date.now()}-${Math.random()}`;
-    setToasts(prev => [...prev, { id, title, message, type }]);
+    setToasts(prev => [...prev, { id, title, message, type, onSelect }]);
     setTimeout(() => {
       removeToast(id);
     }, 4500);
@@ -1058,6 +1115,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleSaveProperty,
         isSaved,
         currentUser,
+        updateAccount,
         profileImage,
         setProfileImage,
         hasPassword: passwordRecord !== null,

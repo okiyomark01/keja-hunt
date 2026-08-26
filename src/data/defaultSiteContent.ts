@@ -14,7 +14,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     titlePrefix: 'Find Your Dream Home in',
     titleHighlight: 'Nairobi',
     titleSuffix: '& Beyond',
-    description: 'Search thousands of verified apartments, bedsitters, studios, and luxury villas across Kilimani, Westlands, Karen, Ruaka, and major Kenyan towns.',
+    description: 'Search thousands of verified apartments, bedsitters, studios, and luxury villas across Nairobi.',
     bgImageUrl: 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=2000&q=80',
     bgOpacityPct: 75,
     stats: [

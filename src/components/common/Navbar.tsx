@@ -41,7 +41,6 @@ export const Navbar: React.FC = () => {
     activePage,
     setActivePage,
     userRole,
-    setUserRole,
     isLoggedIn,
     logout,
     savedPropertyIds,

@@ -305,6 +305,12 @@ export interface ToastMessage {
   type: 'success' | 'error' | 'info';
   title: string;
   message: string;
+  /**
+   * Makes the toast body itself tappable. Set it and the toast becomes a
+   * button that runs this and then dismisses — used by the demo OTP, where
+   * tapping the notice fills the code rather than making it be retyped.
+   */
+  onSelect?: () => void;
 }
 
 export type ViewPage =

@@ -32,6 +32,11 @@ const lineTransition = (delay: number) => ({
  * The paid promotion slot on the hero: every unit with a live hot run
  * takes the slot in turn.
  *
+ * The border is amber at partial opacity rather than solid `yellow-400`: at
+ * full strength it read brighter than the hero behind it and pulled the eye
+ * off the page. Dim enough to sit behind the content, warm enough to still
+ * mark the slot as paid. The glow is toned to match.
+ *
  * Only the changing text blinks — the card, its border and the badge hold
  * still. A whole panel flashing on a landing page is hard to look at, and the
  * eye is drawn by the one thing that actually changed.
@@ -78,7 +83,7 @@ export const HotMarquee: React.FC = () => {
           onBlur={() => setIsPaused(false)}
           // overflow-hidden so the timer bar is clipped by the rounded corners
           // instead of running straight past them.
-          className="relative w-full p-3 rounded-2xl overflow-hidden border-2 border-yellow-400 flex items-center gap-3 bg-slate-900/95 text-white cursor-pointer hover:border-yellow-300 shadow-[0_0_18px_rgba(250,204,21,0.35)] hover:shadow-[0_0_28px_rgba(250,204,21,0.6)] transition-all duration-300 text-left"
+          className="relative w-full p-3 rounded-2xl overflow-hidden border-2 border-amber-500/55 flex items-center gap-3 bg-slate-900/95 text-white cursor-pointer hover:border-amber-400/80 shadow-[0_0_12px_rgba(245,158,11,0.16)] hover:shadow-[0_0_20px_rgba(245,158,11,0.34)] transition-all duration-300 text-left"
         >
           {/* The thumbnail settles from a slight over-scale so the swap reads
               as one movement with the text rather than a separate fade. */}

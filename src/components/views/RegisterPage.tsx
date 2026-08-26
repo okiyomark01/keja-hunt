@@ -8,11 +8,12 @@ export const RegisterPage: React.FC = () => {
   const { setUserRole, setActivePage, addToast, login } = useApp();
   const [role, setRole] = useState<UserRole>('tenant');
   const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
 
   const handleRegister = (e: React.FormEvent) => {
     e.preventDefault();
-    login(role, { name: fullName, phone });
+    login(role, { name: fullName, email, phone });
     addToast('Account Registered!', `Account created! Mode set to ${role.toUpperCase()}.`, 'success');
 
     if (role === 'tenant') setActivePage('tenant_dashboard');
@@ -62,7 +63,19 @@ export const RegisterPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="text-xs font-bold text-slate-700 dark:text-slate-300">M-Pesa Phone Number</label>
+            <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Email Address</label>
+            <input
+              type="email"
+              required
+              placeholder="kevin.otieno@example.co.ke"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full mt-1 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Phone Number</label>
             <input
               type="tel"
               required

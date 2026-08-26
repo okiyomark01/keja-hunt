@@ -278,3 +278,28 @@
     animation: none;
   }
 }
+
+/*
+ * Minimum tap-safe input size.
+ *
+ * iOS Safari zooms the whole page in whenever a focused text field renders
+ * below 16px, and the viewport (`width=device-width, initial-scale=1.0`)
+ * allows scaling. The app styles its fields at `text-xs` almost everywhere,
+ * so nearly every form yanked the screen about on focus.
+ *
+ * Fixed here rather than on ~140 individual fields: three of them had already
+ * been patched by hand with `text-[16px]`, which is the same idea applied one
+ * element at a time. Deliberately more specific than a Tailwind `text-*`
+ * utility (0,4,1 vs 0,1,0) so it actually wins, and scoped below `sm` because
+ * no desktop browser does this.
+ *
+ * A field that genuinely wants a different size on a phone opts out with
+ * `data-font-size="keep"` — the OTP boxes do, to stay large and legible.
+ */
+@media (max-width: 639.98px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='file']):not([data-font-size='keep']),
+  textarea:not([data-font-size='keep']),
+  select:not([data-font-size='keep']) {
+    font-size: 16px;
+  }
+}
