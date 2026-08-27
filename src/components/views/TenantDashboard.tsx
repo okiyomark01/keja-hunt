@@ -1,6 +1,7 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { PropertyCard } from '../common/PropertyCard';
+import { BackBar } from '../common/BackBar';
 import { Heart, MessageSquare } from 'lucide-react';
 
 export const TenantDashboard: React.FC = () => {
@@ -11,6 +12,8 @@ export const TenantDashboard: React.FC = () => {
   return (
     <div className="bg-slate-50 dark:bg-slate-950 py-5 transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
+        <BackBar to="home" label="Back to Home" />
+
         {/* Header Banner — sticky under the site header (h-14) and one row
             deep, so Browse and Chat stay reachable down a long wishlist. */}
         <div className="sticky top-[3.75rem] z-30 rounded-2xl bg-gradient-to-r from-emerald-900 via-emerald-800 to-slate-900 text-white px-3 py-2.5 sm:px-5 flex items-center justify-between gap-2 sm:gap-3 shadow-lg">

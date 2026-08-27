@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { PROPERTIES, CARETAKERS } from '../../data/mockData';
-import { getUnitsForProperty } from '../../data/mockUnitsData';
 import { PropertyHouseUnit } from '../../types';
 import { UnitUploadModal } from '../common/UnitUploadModal';
+import { BackBar } from '../common/BackBar';
 import { SiteCmsEditor } from '../admin/SiteCmsEditor';
 import { LocationsManager } from '../admin/LocationsManager';
 import { HouseTypesManager } from '../admin/HouseTypesManager';
@@ -20,20 +20,11 @@ import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from 'rec
 type AdminTab = 'overview' | 'hot' | 'verifications' | 'units' | 'users' | 'system' | 'cms' | 'taxonomy';
 
 export const AdminDashboard: React.FC = () => {
-  const { addToast, properties, hotRequests, approveHotRequest, rejectHotRequest } = useApp();
+  const { addToast, properties, hotRequests, approveHotRequest, rejectHotRequest, unitsMap, saveUnit } = useApp();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
   const [unitSearchQuery, setUnitSearchQuery] = useState<string>('');
-
-  // Units state
-  const [unitsMap, setUnitsMap] = useState<Record<string, PropertyHouseUnit[]>>(() => {
-    const initial: Record<string, PropertyHouseUnit[]> = {};
-    PROPERTIES.forEach(p => {
-      initial[p.id] = getUnitsForProperty(p.id, p.priceKsh);
-    });
-    return initial;
-  });
 
   const [editingUnit, setEditingUnit] = useState<PropertyHouseUnit | null>(null);
   const [isUnitModalOpen, setIsUnitModalOpen] = useState<boolean>(false);
@@ -64,15 +55,9 @@ export const AdminDashboard: React.FC = () => {
   );
 
   const handleSaveUnit = (savedUnit: PropertyHouseUnit) => {
-    setUnitsMap(prev => {
-      const propUnits = prev[savedUnit.propertyId] || [];
-      const exists = propUnits.some(u => u.id === savedUnit.id);
-      const updated = exists
-        ? propUnits.map(u => u.id === savedUnit.id ? savedUnit : u)
-        : [savedUnit, ...propUnits];
-
-      return { ...prev, [savedUnit.propertyId]: updated };
-    });
+    // Shared with both portals: an audit edit here is what the landlord and
+    // the caretaker see, and it outlives the reload.
+    saveUnit(savedUnit);
 
     addToast('Admin Audit Updated', `Unit ${savedUnit.unitNumber} updated in master database.`, 'success');
   };
@@ -80,6 +65,8 @@ export const AdminDashboard: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 py-6 transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+        <BackBar to="home" label="Back to Home" tone="dark" />
+
         {/* Header — sticky under the site header (h-14) and one row deep, so
             the menu and health check stay reachable down a long audit list. */}
         <div className="sticky top-[3.75rem] z-30 rounded-2xl bg-slate-900 border border-slate-800 px-3 py-2.5 sm:px-5 flex items-center justify-between gap-2 sm:gap-3 shadow-lg">
@@ -368,27 +355,17 @@ export const AdminDashboard: React.FC = () => {
             {activeTab === 'units' && (
               <div className="space-y-5">
                 <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                        <Film className="w-5 h-5 text-amber-400" />
-                        <span>Master House Units & Video Walkthrough Audit</span>
-                      </h3>
-                      <p className="text-xs text-slate-400 mt-1">
-                        Auditing unit videos across all listings for strict compliance (&lt; 2 mins / 120s max).
-                      </p>
-                    </div>
-
-                    <button
-                      onClick={() => {
-                        setEditingUnit(null);
-                        setIsUnitModalOpen(true);
-                      }}
-                      className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md flex items-center gap-1.5 shrink-0"
-                    >
-                      <Sparkles className="w-4 h-4" />
-                      <span>Admin Upload Unit</span>
-                    </button>
+                  {/* No upload button here: this tab audits units, and a unit
+                      belongs to a block — it is added from inside the open
+                      building in the landlord and caretaker portals. */}
+                  <div>
+                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                      <Film className="w-5 h-5 text-amber-400" />
+                      <span>Master House Units &amp; Video Walkthrough Audit</span>
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Auditing unit videos across all listings for strict compliance (&lt; 2 mins / 120s max).
+                    </p>
                   </div>
 
                   <div className="relative">
@@ -405,7 +382,7 @@ export const AdminDashboard: React.FC = () => {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {displayedUnits.map((unit) => {
-                    const parentProp = PROPERTIES.find(p => p.id === unit.propertyId);
+                    const parentProp = properties.find(p => p.id === unit.propertyId);
                     return (
                       <div key={unit.id} className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-3">
                         <div className="flex items-center justify-between">

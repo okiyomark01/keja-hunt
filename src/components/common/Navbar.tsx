@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { dashboardPageForRole } from './BackBar';
 import { useTheme } from '../../context/ThemeContext';
 import {
   Home, Search, Bell, Heart, Sun, Moon, Menu, X, ChevronDown, Shield,
@@ -362,10 +363,7 @@ export const Navbar: React.FC = () => {
                     <div className="space-y-0.5">
                       <button
                         onClick={() => {
-                          if (userRole === 'tenant') setActivePage('tenant_dashboard');
-                          else if (userRole === 'landlord') setActivePage('landlord_dashboard');
-                          else if (userRole === 'caretaker') setActivePage('caretaker_dashboard');
-                          else setActivePage('admin_dashboard');
+                          setActivePage(dashboardPageForRole(userRole));
                           setIsUserMenuOpen(false);
                         }}
                         className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/50 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors group"
@@ -448,7 +446,9 @@ export const Navbar: React.FC = () => {
             onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
             className="lg:hidden flex items-center justify-center w-11 h-11 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
           >
-            {isMobileMenuOpen ? <X className="w-5 h-5 sm:w-6 sm:h-6" /> : <Menu className="w-5 h-5 sm:w-6 sm:h-6" />}
+            {/* Always the hamburger: the open panel carries its own close
+                button, and showing an X here too gave the menu two of them. */}
+            <Menu className="w-5 h-5 sm:w-6 sm:h-6" />
           </button>
         </div>
       </div>
@@ -497,10 +497,7 @@ export const Navbar: React.FC = () => {
                 <>
                   <button
                     onClick={() => {
-                      if (userRole === 'tenant') setActivePage('tenant_dashboard');
-                      else if (userRole === 'landlord') setActivePage('landlord_dashboard');
-                      else if (userRole === 'caretaker') setActivePage('caretaker_dashboard');
-                      else setActivePage('admin_dashboard');
+                      setActivePage(dashboardPageForRole(userRole));
                       setIsMobileMenuOpen(false);
                     }}
                     className="px-3 py-2.5 rounded-xl text-xs font-bold text-left bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-2 shadow-sm transition-colors"

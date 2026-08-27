@@ -113,6 +113,12 @@ export const UnitUploadModal: React.FC<UnitUploadModalProps> = ({
       setVideoDuration(initialUnit.unitVideoDurationSeconds || 0);
       setVideoError(null);
     } else {
+      // The building has to be re-applied, not just seeded: this modal stays
+      // mounted between openings, so the useState initialiser above runs once
+      // and every later "Add Unit" kept whichever block was picked the first
+      // time. Opening it from inside a building then filed the unit under the
+      // wrong one unless the landlord noticed the dropdown.
+      setSelectedPropertyId(defaultPropertyId);
       setUnitNumber(`Apt ${Math.floor(100 + Math.random() * 800)}`);
       setUnitImages([
         'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80',
@@ -123,7 +129,7 @@ export const UnitUploadModal: React.FC<UnitUploadModalProps> = ({
       setVideoDuration(0);
       setVideoError(null);
     }
-  }, [initialUnit, isOpen]);
+  }, [initialUnit, isOpen, defaultPropertyId]);
 
   const handleAddUnitImage = (url: string) => {
     if (unitImages.length >= 12) {
@@ -144,21 +150,37 @@ export const UnitUploadModal: React.FC<UnitUploadModalProps> = ({
       return;
     }
 
-    const newUrls: string[] = [];
     const filesToProcess = Array.from(files).slice(0, availableSlots);
 
-    filesToProcess.forEach((file: File) => {
-      const objUrl = URL.createObjectURL(file);
-      newUrls.push(objUrl);
+    // Read rather than URL.createObjectURL: an object URL lives only as long
+    // as the page that made it, so a photo attached this way came back broken
+    // once units started surviving a reload. A data URL is the picture itself
+    // and travels with the unit record.
+    Promise.all(
+      filesToProcess.map(
+        (file: File) =>
+          new Promise<string | null>(resolve => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(file);
+          })
+      )
+    ).then(results => {
+      const newUrls = results.filter((url): url is string => !!url);
+      if (newUrls.length === 0) {
+        addToast('Upload Failed', 'Those photos could not be read. Please try again.', 'error');
+        return;
+      }
+
+      setUnitImages(prev => [...prev, ...newUrls]);
+
+      if (files.length > availableSlots) {
+        addToast('Partial Upload', `Added ${availableSlots} photos. Maximum limit is 12 images per unit.`, 'info');
+      } else {
+        addToast('Images Uploaded', `Successfully added ${newUrls.length} unit photos.`, 'success');
+      }
     });
-
-    setUnitImages(prev => [...prev, ...newUrls]);
-
-    if (files.length > availableSlots) {
-      addToast('Partial Upload', `Added ${availableSlots} photos. Maximum limit is 12 images per unit.`, 'info');
-    } else {
-      addToast('Images Uploaded', `Successfully added ${newUrls.length} unit photos.`, 'success');
-    }
   };
 
   const handleRemoveUnitImage = (index: number) => {

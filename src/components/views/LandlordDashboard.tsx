@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { CARETAKERS } from '../../data/mockData';
-import { getUnitsForProperty, calculatePropertyStats } from '../../data/mockUnitsData';
+import { calculatePropertyStats } from '../../data/mockUnitsData';
 import { PropertyHouseUnit } from '../../types';
 import { UnitUploadModal } from '../common/UnitUploadModal';
 import { UnitInventoryManager } from '../common/UnitInventoryManager';
@@ -9,10 +9,11 @@ import { EditBuildingModal } from '../common/EditBuildingModal';
 import { AddBuildingModal } from '../common/AddBuildingModal';
 import { EditListingCardModal } from '../common/EditListingCardModal';
 import { SelectDropdown } from '../common/SelectDropdown';
+import { PortalSidebar, PortalSidebarTrigger } from '../common/PortalSidebar';
 import {
   Building2, Banknote, Users, TrendingUp, CheckCircle2, Clock, PlusCircle,
   Eye, Edit, ShieldCheck, Key, AlertCircle, ArrowUpRight, Search, Filter,
-  Home, MapPin, Phone, MessageSquare, ChevronRight, X, Sparkles, SlidersHorizontal,
+  Home, MapPin, Phone, MessageSquare, ChevronRight, X, Sparkles, SlidersHorizontal, ArrowLeft,
   Video, Film, Layers, Play, LayoutDashboard, Sliders, Image as ImageIcon
 } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from 'recharts';
@@ -20,24 +21,33 @@ import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from 'recha
 type LandlordTab = 'buildingView' | 'overview' | 'portfolio' | 'caretakers' | 'tenants';
 
 export const LandlordDashboard: React.FC = () => {
-  const { setActivePage, addToast, properties } = useApp();
+  const { setActivePage, addToast, properties, currentUser, unitsMap, saveUnit } = useApp();
 
   const [activeTab, setActiveTab] = useState<LandlordTab>('buildingView');
   const [selectedPropertyId, setSelectedPropertyId] = useState<string>('prop-1');
   const [buildingSubTab, setBuildingSubTab] = useState<'units' | 'inventory' | 'details'>('units');
-  const [selectedLocationFilter, setSelectedLocationFilter] = useState<string>('all');
+
+  // Changing tab here never changes `activePage`, so App's scroll reset does
+  // not fire: picking a tab from the bottom of a long portfolio grid opened
+  // the next one already scrolled past its heading. Every tab starts at the
+  // top, the same way a page navigation does.
+  //
+  // selectedPropertyId is in the deps because opening a different building
+  // from the sidebar leaves the tab on 'buildingView' — only the id changes,
+  // and that is still a new screen to the reader.
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+    // On a phone the sidebar sits above the content rather than beside it, so
+    // leaving it open after a tab is picked buries the tab that was just
+    // opened. Closing here catches every route in — the sidebar's own tools,
+    // the pill bar in the content column, and the building switcher — instead
+    // of each handler having to remember.
+    setIsMobileSidebarOpen(false);
+  }, [activeTab, selectedPropertyId, buildingSubTab]);
   const [sidebarSearch, setSidebarSearch] = useState<string>('');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
 
   // Units state management
-  const [unitsMap, setUnitsMap] = useState<Record<string, PropertyHouseUnit[]>>(() => {
-    const initial: Record<string, PropertyHouseUnit[]> = {};
-    properties.forEach(p => {
-      initial[p.id] = getUnitsForProperty(p.id, p.priceKsh);
-    });
-    return initial;
-  });
-
   // Unit filters
   const [unitStatusFilter, setUnitStatusFilter] = useState<string>('all');
   const [unitSearchQuery, setUnitSearchQuery] = useState<string>('');
@@ -64,20 +74,31 @@ export const LandlordDashboard: React.FC = () => {
     { month: 'Aug', revenue: 620000 },
   ];
 
-  const availableLocations = Array.from(new Set(properties.map(p => p.location.area)));
 
+  /**
+   * The sidebar lists buildings, not areas — a building card carries its own
+   * location badge and the open building shows the full address, so the search
+   * box is the only filter. It still matches on area, street and county, which
+   * is what the removed location chips were for.
+   */
   const filteredProperties = properties.filter(p => {
-    const matchesLocation = selectedLocationFilter === 'all' || p.location.area.toLowerCase() === selectedLocationFilter.toLowerCase();
     const query = sidebarSearch.toLowerCase();
-    const matchesSearch =
+    return (
       p.title.toLowerCase().includes(query) ||
       p.location.area.toLowerCase().includes(query) ||
       p.location.street.toLowerCase().includes(query) ||
       p.location.county.toLowerCase().includes(query) ||
-      (p.buildingName && p.buildingName.toLowerCase().includes(query));
-
-    return matchesLocation && matchesSearch;
+      (p.buildingName ? p.buildingName.toLowerCase().includes(query) : false)
+    );
   });
+
+  /**
+   * Whoever registered as the landlord owns this portfolio, so the header
+   * carries their account name rather than a fixed company. Falls back to the
+   * role if the account somehow has no name on it.
+   */
+  const ownerName = currentUser.name.trim() || 'Landlord';
+  const ownerFirstName = ownerName.split(' ')[0];
 
   const selectedProperty = properties.find(p => p.id === selectedPropertyId);
   const currentUnits = selectedPropertyId !== 'all' ? (unitsMap[selectedPropertyId] || []) : Object.values(unitsMap).flat();
@@ -99,19 +120,38 @@ export const LandlordDashboard: React.FC = () => {
     return matchesStatus && matchesSearch;
   });
 
-  const handleSaveUnit = (savedUnit: PropertyHouseUnit) => {
-    setUnitsMap(prev => {
-      const propUnits = prev[savedUnit.propertyId] || [];
-      const exists = propUnits.some(u => u.id === savedUnit.id);
-      const updatedPropUnits = exists
-        ? propUnits.map(u => u.id === savedUnit.id ? savedUnit : u)
-        : [savedUnit, ...propUnits];
+  /**
+   * Every occupied unit in the portfolio, not just the block the switcher
+   * happens to sit on: the tab badge counts all of them, so the directory
+   * under it has to list all of them too.
+   *
+   * Each row carries its building, because unit numbers restart in every
+   * block — "Apt 101" on its own does not say which house a tenant lives in.
+   * Sorted by building, then by unit number read as a number so Apt 9 comes
+   * before Apt 10.
+   */
+  const tenantRows = useMemo(() => {
+    return Object.entries(unitsMap)
+      .flatMap(([propertyId, units]) => {
+        const property = properties.find(p => p.id === propertyId);
+        const buildingName = property?.buildingName || property?.title || 'Unassigned block';
+        const buildingAddress = property
+          ? `${property.location.street}, ${property.location.area}`
+          : '';
+        return units
+          .filter(u => u.status === 'Occupied')
+          .map(unit => ({ unit, buildingName, buildingAddress }));
+      })
+      .sort((a, b) =>
+        a.buildingName.localeCompare(b.buildingName) ||
+        a.unit.unitNumber.localeCompare(b.unit.unitNumber, undefined, { numeric: true })
+      );
+  }, [unitsMap, properties]);
 
-      return {
-        ...prev,
-        [savedUnit.propertyId]: updatedPropUnits,
-      };
-    });
+  const handleSaveUnit = (savedUnit: PropertyHouseUnit) => {
+    // The units live in context now: the caretaker console and the admin audit
+    // see this the moment it lands, and it survives a reload.
+    saveUnit(savedUnit);
 
     addToast(
       'Unit Saved',
@@ -147,30 +187,32 @@ export const LandlordDashboard: React.FC = () => {
   return (
     <div className="bg-slate-50 dark:bg-slate-950 py-6 transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-        {/* Top Header — sticky under the site header (h-14) and one row deep,
-            so both upload actions stay reachable down a long unit list. */}
-        <div className="sticky top-[3.75rem] z-30 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3 py-2.5 sm:px-5 flex items-center justify-between gap-2 sm:gap-3 shadow-lg">
-          <div className="min-w-0 flex items-baseline gap-2.5">
-            <h1 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate">
-              {/* "Ltd" is the first thing to go when the row is tight. */}
-              <span className="hidden sm:inline">Kariuki Heights Ltd</span>
-              <span className="sm:hidden">Kariuki Heights</span>
-            </h1>
-            <span className="hidden md:inline text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              Verified Owner • {properties.length} blocks • {totalPortfolioUnits} units
-            </span>
+        {/* Top Header — sticky under the site header (h-14) and one row deep:
+            the menu, who is signed in, and the two upload actions. The way out
+            lives at the foot of the sidebar rather than costing a row here. */}
+        <div className="sticky top-[3.75rem] z-30 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-2.5 py-2 sm:px-5 sm:py-2.5 flex items-center justify-between gap-2 sm:gap-3 shadow-lg">
+          <div className="min-w-0 flex items-center gap-2 sm:gap-2.5">
+            <PortalSidebarTrigger
+              onClick={() => setIsMobileSidebarOpen(true)}
+              label="Buildings & Portfolio Tools"
+            />
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate leading-tight">
+                {/* The surname is the first thing to go when the row is tight. */}
+                <span className="hidden sm:inline">{ownerName}</span>
+                <span className="sm:hidden">{ownerFirstName}</span>
+              </h1>
+              <span className="block text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                <span className="hidden sm:inline">Verified Owner • </span>
+                {properties.length} blocks • {totalPortfolioUnits} units
+              </span>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
-              aria-label="Open sidebar menu"
-              className="lg:hidden flex items-center justify-center w-9 h-9 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
-            >
-              <LayoutDashboard className="w-4 h-4 text-emerald-600" />
-            </button>
-
-            {/* Step 1: create the parent block */}
+            {/* Only the building lives at this level. A unit belongs to a
+                block, so it is added from inside the open building — where the
+                block it lands in is unambiguous — not from a portal-wide bar. */}
             <button
               onClick={() => setIsAddBuildingOpen(true)}
               className="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black shadow-sm transition-all flex items-center gap-1.5"
@@ -180,27 +222,16 @@ export const LandlordDashboard: React.FC = () => {
               <Building2 className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">+ Add Building</span>
             </button>
-
-            {/* Step 2: add a unit to an existing block */}
-            <button
-              onClick={handleOpenAddUnit}
-              className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold shadow-sm transition-all flex items-center gap-1.5"
-              aria-label="Upload a unit and video"
-              title="Upload specific unit door number and video tour to an existing building"
-            >
-              <PlusCircle className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">+ Upload Unit</span>
-            </button>
           </div>
         </div>
 
         {/* Sidebar + Main Dashboard Content Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* LANDLORD NAVIGATION SIDEBAR */}
-          <div
-            className={`lg:col-span-4 xl:col-span-3 space-y-5 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 p-4 rounded-3xl shadow-sm lg:sticky lg:top-[7.5rem] ${
-              isMobileSidebarOpen ? 'block' : 'hidden lg:block'
-            }`}
+          {/* LANDLORD NAVIGATION SIDEBAR — a column from lg, a drawer below it */}
+          <PortalSidebar
+            open={isMobileSidebarOpen}
+            onClose={() => setIsMobileSidebarOpen(false)}
+            title="Buildings & Portfolio Tools"
           >
             {/* Primary Section: Building Names */}
             <div className="space-y-3">
@@ -212,57 +243,6 @@ export const LandlordDashboard: React.FC = () => {
                 <span className="text-[10px] text-slate-400 font-bold">
                   {filteredProperties.length} of {properties.length}
                 </span>
-              </div>
-
-              {/* Location Area Pill Filter */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[10px]">
-                  <span className="font-extrabold text-slate-600 dark:text-slate-300 flex items-center gap-1">
-                    <MapPin className="w-3 h-3 text-emerald-500" />
-                    <span>Locations</span>
-                  </span>
-                  {selectedLocationFilter !== 'all' && (
-                    <button
-                      onClick={() => setSelectedLocationFilter('all')}
-                      className="text-emerald-600 dark:text-emerald-400 hover:underline font-bold text-[10px]"
-                    >
-                      Show All
-                    </button>
-                  )}
-                </div>
-                <div className="flex items-center gap-1 overflow-x-auto pb-1 pt-0.5 no-scrollbar">
-                  <button
-                    onClick={() => setSelectedLocationFilter('all')}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition-all shrink-0 ${
-                      selectedLocationFilter === 'all'
-                        ? 'bg-emerald-600 text-white shadow-sm'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                    }`}
-                  >
-                    All Areas ({properties.length})
-                  </button>
-                  {availableLocations.map(loc => {
-                    const locCount = properties.filter(p => p.location.area === loc).length;
-                    return (
-                      <button
-                        key={loc}
-                        onClick={() => setSelectedLocationFilter(loc)}
-                        className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition-all shrink-0 flex items-center gap-1 ${
-                          selectedLocationFilter === loc
-                            ? 'bg-emerald-600 text-white shadow-sm'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                        }`}
-                      >
-                        <span>📍 {loc}</span>
-                        <span className={`px-1 rounded text-[9px] ${
-                          selectedLocationFilter === loc ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-500'
-                        }`}>
-                          {locCount}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
 
               <div className="relative">
@@ -277,7 +257,7 @@ export const LandlordDashboard: React.FC = () => {
               </div>
 
               {/* List of Building Names with Prominent Location Badges */}
-              <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-[30rem] overflow-y-auto pr-1">
                 {filteredProperties.length === 0 ? (
                   <div className="p-4 text-center text-xs text-slate-400 italic">
                     No buildings found matching filters.
@@ -397,21 +377,32 @@ export const LandlordDashboard: React.FC = () => {
                 Max <strong>1 video clip</strong> per unit upload, strictly <strong>&lt; 2 minutes (120s max)</strong>.
               </p>
             </div>
-          </div>
+
+            {/* The way out of the portal. At the foot of the panel rather than
+                above the header, where it cost a full row on a phone. */}
+            <button
+              onClick={() => setActivePage('home')}
+              className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold flex items-center gap-2.5 transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>Back to Home</span>
+            </button>
+          </PortalSidebar>
 
           {/* MAIN TAB CONTENT DISPLAY */}
           <div className="lg:col-span-8 xl:col-span-9 space-y-6">
             {/* TOP QUICK NAVIGATION & BUILDING SWITCHER BAR */}
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 sm:p-4 rounded-3xl shadow-sm space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 sm:p-4 rounded-2xl sm:rounded-3xl shadow-sm space-y-2.5 sm:space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
                 {/* Building Switcher Dropdown */}
-                <div className="flex items-center gap-2.5 flex-1 min-w-[240px]">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 font-bold">
+                <div className="flex items-center gap-2.5 flex-1 min-w-0 sm:min-w-[240px]">
+                  <div className="hidden sm:flex w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 items-center justify-center shrink-0 font-bold">
                     <Building2 className="w-5 h-5" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <label className="block text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">
-                      Quick Building Switcher
+                      <span className="sm:hidden">Building</span>
+                      <span className="hidden sm:inline">Quick Building Switcher</span>
                     </label>
                     <SelectDropdown
                       value={selectedPropertyId}
@@ -430,56 +421,62 @@ export const LandlordDashboard: React.FC = () => {
                 </div>
 
                 {/* Quick Action Buttons */}
-                <div className="flex items-center gap-2 flex-wrap">
+                {/* "+ Add Building" is missing on a phone on purpose — the
+                    header above already carries it, and repeating it here was
+                    half the clutter in this card. */}
+                <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                   <button
                     onClick={() => setIsAddBuildingOpen(true)}
-                    className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black shadow-sm flex items-center gap-1.5 transition-all"
+                    className="hidden sm:flex px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black shadow-sm items-center gap-1.5 transition-all"
                   >
                     <Building2 className="w-3.5 h-3.5" />
                     <span>+ Add Building</span>
                   </button>
                   <button
                     onClick={() => setIsEditBuildingOpen(true)}
-                    className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 text-xs font-bold flex items-center gap-1.5 transition-all"
+                    className="px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 text-[11px] sm:text-xs font-bold flex items-center gap-1.5 transition-all"
                   >
                     <Edit className="w-3.5 h-3.5" />
                     <span>Edit Specs</span>
                   </button>
                   <button
                     onClick={handleOpenAddUnit}
-                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-sm flex items-center gap-1.5 transition-all"
+                    className="px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] sm:text-xs font-black shadow-sm flex items-center gap-1.5 transition-all"
                   >
                     <PlusCircle className="w-3.5 h-3.5" />
-                    <span>+ Unit & Video</span>
+                    <span>+ Unit &amp; Video</span>
                   </button>
                 </div>
               </div>
 
               {/* Horizontal Tab Navigation Pill Bar */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-1 no-scrollbar border-t border-slate-100 dark:border-slate-800">
+              {/* One row at every width. Five equal columns rather than a wrap,
+                  no icons, and a short label on the phone — the icons and the
+                  full titles together could not fit five abreast anywhere. */}
+              <div className="grid grid-cols-5 gap-1 sm:gap-1.5 pb-0.5 pt-2 border-t border-slate-100 dark:border-slate-800">
                 {[
-                  { id: 'buildingView' as LandlordTab, label: 'Building Units & Tours', icon: Building2 },
-                  { id: 'overview' as LandlordTab, label: 'Revenue Overview', icon: LayoutDashboard },
-                  { id: 'portfolio' as LandlordTab, label: 'Properties Portfolio', icon: Layers, badge: `${properties.length}` },
-                  { id: 'caretakers' as LandlordTab, label: 'Caretakers', icon: Key, badge: `${CARETAKERS.length}` },
-                  { id: 'tenants' as LandlordTab, label: 'Tenants Directory', icon: Users, badge: `${totalPortfolioOccupied}` },
+                  { id: 'buildingView' as LandlordTab, label: 'Building Units', short: 'Units' },
+                  { id: 'overview' as LandlordTab, label: 'Revenue', short: 'Revenue' },
+                  { id: 'portfolio' as LandlordTab, label: 'Portfolio', short: 'Blocks', badge: `${properties.length}` },
+                  { id: 'caretakers' as LandlordTab, label: 'Caretakers', short: 'Staff', badge: `${CARETAKERS.length}` },
+                  { id: 'tenants' as LandlordTab, label: 'Tenants', short: 'Tenants', badge: `${totalPortfolioOccupied}` },
                 ].map(tab => {
-                  const Icon = tab.icon;
                   const isActive = activeTab === tab.id;
                   return (
                     <button
                       key={tab.id}
                       onClick={() => setActiveTab(tab.id)}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-2 ${
+                      title={tab.label}
+                      className={`min-w-0 px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[10px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 ${
                         isActive
                           ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20 font-black'
                           : 'bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                       }`}
                     >
-                      <Icon className="w-3.5 h-3.5" />
-                      <span>{tab.label}</span>
+                      <span className="sm:hidden truncate">{tab.short}</span>
+                      <span className="hidden sm:inline truncate">{tab.label}</span>
                       {tab.badge && (
-                        <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
+                        <span className={`hidden sm:inline px-1.5 py-0.5 rounded-md text-[10px] font-extrabold shrink-0 ${
                           isActive ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-400'
                         }`}>
                           {tab.badge}
@@ -495,35 +492,45 @@ export const LandlordDashboard: React.FC = () => {
             {activeTab === 'buildingView' && selectedProperty && (
               <div className="space-y-6">
                 {/* Building Banner Header */}
-                <div className="p-6 rounded-3xl bg-slate-900 text-white space-y-5 shadow-xl border border-slate-800 relative overflow-hidden">
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
-                    <div className="flex items-start sm:items-center gap-4">
+                <div className="p-3 sm:p-6 rounded-2xl sm:rounded-3xl bg-slate-900 text-white space-y-3 sm:space-y-5 shadow-xl border border-slate-800 relative overflow-hidden">
+                  {/* Breaks at lg, not md: the action buttons never shrink, so
+                      at tablet widths the row left the title a sliver and the
+                      building name stacked one word per line. */}
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
+                    {/* On a phone this is a compact identity block: no
+                        "Building Block" chip (the card is plainly a building),
+                        a title clamped to two lines, and the address and
+                        caretaker on one line each instead of a wrapped
+                        paragraph. Everything returns in full from `sm`. */}
+                    <div className="flex items-start sm:items-center gap-3 sm:gap-4 min-w-0 flex-1">
                       <img
                         src={selectedProperty.images[0]}
                         alt={selectedProperty.title}
-                        className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover border-2 border-emerald-500/50 shrink-0 shadow-md"
+                        className="w-11 h-11 sm:w-20 sm:h-20 rounded-xl sm:rounded-2xl object-cover border-2 border-emerald-500/50 shrink-0 shadow-md"
                       />
-                      <div>
+                      <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[11px] font-extrabold uppercase tracking-wider">
+                          <span className="hidden sm:inline px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[11px] font-extrabold uppercase tracking-wider">
                             Building Block
                           </span>
-                          <span className="px-3 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-xs font-black flex items-center gap-1 border border-amber-500/30">
-                            <MapPin className="w-3.5 h-3.5 text-amber-400" />
-                            📍 {selectedProperty.location.area}, {selectedProperty.location.county}
+                          <span className="px-2 py-0.5 sm:px-3 rounded-full bg-amber-500/20 text-amber-300 text-[10px] sm:text-xs font-black flex items-center gap-1 border border-amber-500/30 max-w-full truncate">
+                            <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-400 shrink-0" />
+                            <span className="truncate">{selectedProperty.location.area}, {selectedProperty.location.county}</span>
                           </span>
                         </div>
-                        <h2 className="text-xl sm:text-2xl font-black text-white mt-1">
+                        <h2 className="text-sm sm:text-2xl font-black text-white mt-1 break-words leading-snug line-clamp-2 sm:line-clamp-none">
                           {selectedProperty.title}
                         </h2>
-                        <div className="flex items-center gap-3 text-xs text-slate-300 mt-1 flex-wrap">
-                          <span className="font-extrabold text-amber-400">
-                            Street: {selectedProperty.location.street}
-                          </span>
-                          <span>•</span>
-                          <span className="text-slate-400">
-                            On-Site Caretaker: <strong className="text-white">{selectedProperty.caretaker.name}</strong> ({selectedProperty.caretaker.phone})
-                          </span>
+                        <div className="text-[10px] sm:text-xs text-slate-300 mt-1 space-y-0.5 sm:space-y-0 sm:flex sm:items-center sm:gap-x-3 sm:flex-wrap">
+                          <div className="font-extrabold text-amber-400 truncate sm:overflow-visible sm:whitespace-normal">
+                            <span className="hidden sm:inline">Street: </span>
+                            {selectedProperty.location.street}
+                          </div>
+                          <span className="hidden sm:inline">•</span>
+                          <div className="text-slate-400 truncate sm:overflow-visible sm:whitespace-normal">
+                            <span className="hidden sm:inline">On-Site Caretaker: </span>
+                            <strong className="text-white">{selectedProperty.caretaker.name}</strong> ({selectedProperty.caretaker.phone})
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -532,7 +539,7 @@ export const LandlordDashboard: React.FC = () => {
                       <button
                         onClick={() => setIsEditListingOpen(true)}
                         title="Edit the title, specs and amenities shown on the public listing card"
-                        className="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-black shadow-md flex items-center gap-2 transition-all"
+                        className="px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-[11px] sm:text-xs font-black shadow-md flex items-center gap-1.5 sm:gap-2 transition-all"
                       >
                         <Edit className="w-4 h-4" />
                         <span>Listing Card</span>
@@ -540,39 +547,44 @@ export const LandlordDashboard: React.FC = () => {
 
                       <button
                         onClick={() => setIsEditBuildingOpen(true)}
-                        className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black shadow-md flex items-center gap-2 transition-all"
+                        className="px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] sm:text-xs font-black shadow-md flex items-center gap-1.5 sm:gap-2 transition-all"
                       >
                         <Building2 className="w-4 h-4" />
-                        <span>Update Building Specs</span>
+                        <span className="sm:hidden">Specs</span>
+                        <span className="hidden sm:inline">Update Building Specs</span>
                       </button>
 
                       <button
                         onClick={handleOpenAddUnit}
-                        className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-md flex items-center gap-2 transition-all"
+                        className="px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] sm:text-xs font-black shadow-md flex items-center gap-1.5 sm:gap-2 transition-all"
                       >
                         <PlusCircle className="w-4 h-4" />
-                        <span>Add Unit + Video</span>
+                        <span className="sm:hidden">Add Unit</span>
+                        <span className="hidden sm:inline">Add Unit + Video</span>
                       </button>
                     </div>
                   </div>
 
                   {/* Video Limit Banner */}
-                  <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-center justify-between gap-3 flex-wrap">
-                    <div className="flex items-center gap-2">
-                      <Video className="w-4 h-4 text-amber-400 shrink-0" />
-                      <span><strong>Unit Video Policy:</strong> Max 1 video clip per unit • Duration strictly <strong>&lt; 2 minutes (120s max)</strong>.</span>
+                  {/* Three lines of policy on a phone is more than a rule of
+                      thumb deserves — it says the same thing in one. */}
+                  <div className="px-2.5 py-2 sm:p-3 rounded-xl sm:rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[10px] sm:text-xs flex items-center justify-between gap-2 sm:gap-3 flex-wrap">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Video className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+                      <span className="sm:hidden">1 video per unit, under 2 minutes.</span>
+                      <span className="hidden sm:inline"><strong>Unit Video Policy:</strong> Max 1 video clip per unit • Duration strictly <strong>&lt; 2 minutes (120s max)</strong>.</span>
                     </div>
-                    <span className="text-[10px] font-extrabold uppercase bg-amber-500/20 px-2.5 py-0.5 rounded-full text-amber-300">
+                    <span className="hidden sm:inline text-[10px] font-extrabold uppercase bg-amber-500/20 px-2.5 py-0.5 rounded-full text-amber-300">
                       Enforced
                     </span>
                   </div>
 
                   {/* Building Sub-Navigation Tabs */}
-                  <div className="flex items-center gap-2 pt-2 border-t border-slate-800 overflow-x-auto">
+                  <div className="grid grid-cols-3 sm:flex sm:flex-wrap sm:items-center gap-1 sm:gap-2 pt-2 border-t border-slate-800">
                     {[
-                      { id: 'units' as const, label: 'House Units & Videos', icon: Film, badge: `${displayedUnits.length} units` },
-                      { id: 'inventory' as const, label: 'Unit Inventory & Vacant Count', icon: SlidersHorizontal, badge: 'Live Count' },
-                      { id: 'details' as const, label: 'Building Features & Caretaker Info', icon: Building2 },
+                      { id: 'units' as const, label: 'House Units & Videos', short: 'Units', icon: Film, badge: `${displayedUnits.length} units` },
+                      { id: 'inventory' as const, label: 'Unit Inventory & Vacant Count', short: 'Inventory', icon: SlidersHorizontal, badge: 'Live Count' },
+                      { id: 'details' as const, label: 'Building Features & Caretaker Info', short: 'Features', icon: Building2 },
                     ].map((st) => {
                       const Icon = st.icon;
                       const isActive = buildingSubTab === st.id;
@@ -580,16 +592,18 @@ export const LandlordDashboard: React.FC = () => {
                         <button
                           key={st.id}
                           onClick={() => setBuildingSubTab(st.id)}
-                          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 ${
+                          title={st.label}
+                          className={`min-w-0 sm:min-w-fit sm:shrink-0 px-1.5 py-1.5 sm:px-4 sm:py-2 rounded-xl text-[10px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 sm:gap-2 ${
                             isActive
                               ? 'bg-emerald-500 text-white shadow-md'
                               : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800 hover:text-white'
                           }`}
                         >
-                          <Icon className="w-3.5 h-3.5" />
-                          <span>{st.label}</span>
+                          <Icon className="hidden sm:block w-3.5 h-3.5 shrink-0" />
+                          <span className="sm:hidden truncate">{st.short}</span>
+                          <span className="hidden sm:inline sm:whitespace-nowrap">{st.label}</span>
                           {st.badge && (
-                            <span className={`text-[10px] px-2 py-0.5 rounded-full ${isActive ? 'bg-white/20 text-white' : 'bg-slate-700 text-slate-300'}`}>
+                            <span className={`hidden sm:inline text-[10px] px-2 py-0.5 rounded-full shrink-0 ${isActive ? 'bg-white/20 text-white' : 'bg-slate-700 text-slate-300'}`}>
                               {st.badge}
                             </span>
                           )}
@@ -615,7 +629,7 @@ export const LandlordDashboard: React.FC = () => {
                         />
                       </div>
 
-                      <div className="flex items-center gap-2 w-full sm:w-auto overflow-x-auto">
+                      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                         {[
                           { id: 'all', label: 'All Units' },
                           { id: 'vacant', label: 'Vacant Units' },
@@ -650,15 +664,15 @@ export const LandlordDashboard: React.FC = () => {
                             key={unit.id}
                             className="p-5 rounded-3xl glass-card border border-slate-200/80 dark:border-slate-800 space-y-3 bg-white dark:bg-slate-900 shadow-sm hover:border-emerald-500/50 transition-all"
                           >
-                            <div className="flex items-center justify-between">
-                              <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
                                 <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">{selectedProperty.title}</div>
                                 <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
                                   {unit.unitNumber} <span className="text-xs font-semibold text-slate-500">({unit.houseType})</span>
                                 </h3>
                               </div>
 
-                              <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
+                              <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0 whitespace-nowrap ${
                                 unit.status === 'Occupied' ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300' :
                                 unit.status === 'Vacant - Ready for Viewing' ? 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300' :
                                 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
@@ -920,26 +934,50 @@ export const LandlordDashboard: React.FC = () => {
             {/* TAB 5: TENANTS DIRECTORY */}
             {activeTab === 'tenants' && (
               <div className="space-y-4">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Active Tenant Directory & Leases</h3>
+                <div className="flex items-baseline justify-between gap-3 flex-wrap">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Active Tenant Directory &amp; Leases</h3>
+                  <span className="text-[11px] font-bold text-slate-400">
+                    {tenantRows.length} occupied {tenantRows.length === 1 ? 'unit' : 'units'} across {properties.length} blocks
+                  </span>
+                </div>
                 <div className="p-4 rounded-3xl glass-card border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+                  {/* min-w keeps the columns from crushing into each other on a
+                      phone; the card scrolls sideways instead of wrapping the
+                      house number away from the tenant it belongs to. */}
+                  <table className="w-full min-w-[720px] text-left text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-400 font-bold">
-                        <th className="pb-3">Unit</th>
-                        <th className="pb-3">Tenant Name</th>
-                        <th className="pb-3">Contact</th>
-                        <th className="pb-3">Monthly Rent</th>
-                        <th className="pb-3">Lease End</th>
+                        <th className="pb-3 pr-4">Building</th>
+                        <th className="pb-3 pr-4">House No.</th>
+                        <th className="pb-3 pr-4">Tenant Name</th>
+                        <th className="pb-3 pr-4">Contact</th>
+                        <th className="pb-3 pr-4 whitespace-nowrap">Monthly Rent</th>
+                        <th className="pb-3 whitespace-nowrap">Lease End</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {displayedUnits.filter(u => u.status === 'Occupied').map((unit) => (
-                        <tr key={unit.id}>
-                          <td className="py-3 font-bold text-slate-900 dark:text-white">{unit.unitNumber}</td>
-                          <td className="py-3 font-semibold text-slate-700 dark:text-slate-200">{unit.tenantName || 'Tenant'}</td>
-                          <td className="py-3 text-emerald-600 font-bold">{unit.tenantPhone || '+254 7XX XXX XXX'}</td>
-                          <td className="py-3 font-bold text-slate-900 dark:text-white">KSh {unit.rentKsh.toLocaleString()}</td>
-                          <td className="py-3 text-slate-400">{unit.leaseEnd || '2027-01-01'}</td>
+                      {tenantRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-8 text-center text-slate-500">
+                            No occupied units yet — tenants appear here once a unit is marked Occupied.
+                          </td>
+                        </tr>
+                      ) : tenantRows.map(({ unit, buildingName, buildingAddress }) => (
+                        <tr key={unit.id} className="align-top">
+                          <td className="py-3 pr-4">
+                            <div className="font-bold text-slate-900 dark:text-white">{buildingName}</div>
+                            {buildingAddress && (
+                              <div className="text-[10px] text-slate-400 mt-0.5">{buildingAddress}</div>
+                            )}
+                          </td>
+                          <td className="py-3 pr-4 whitespace-nowrap">
+                            <span className="font-black text-slate-900 dark:text-white">{unit.unitNumber}</span>
+                            <div className="text-[10px] text-slate-400 mt-0.5">Floor {unit.floor} • {unit.houseType}</div>
+                          </td>
+                          <td className="py-3 pr-4 font-semibold text-slate-700 dark:text-slate-200">{unit.tenantName || 'Tenant'}</td>
+                          <td className="py-3 pr-4 text-emerald-600 font-bold whitespace-nowrap">{unit.tenantPhone || '+254 7XX XXX XXX'}</td>
+                          <td className="py-3 pr-4 font-bold text-slate-900 dark:text-white whitespace-nowrap">KSh {unit.rentKsh.toLocaleString()}</td>
+                          <td className="py-3 text-slate-400 whitespace-nowrap">{unit.leaseEnd || '2027-01-01'}</td>
                         </tr>
                       ))}
                     </tbody>

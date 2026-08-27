@@ -1,7 +1,8 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { PropertyCard } from '../common/PropertyCard';
-import { Heart, ArrowLeft, LogIn, UserPlus, Lock } from 'lucide-react';
+import { BackBar } from '../common/BackBar';
+import { Heart, LogIn, UserPlus, Lock } from 'lucide-react';
 
 /**
  * The blocks behind the sign-in card: a row of storey buildings with a few
@@ -118,12 +119,9 @@ export const FavouritesPage: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
         <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
           <div>
-            <button
-              onClick={() => setActivePage('property_list')}
-              className="flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-emerald-600 mb-1"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" /> Back
-            </button>
+            <div className="mb-1">
+              <BackBar />
+            </div>
             <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
               <Heart className="w-6 h-6 text-rose-500 fill-current" />
               <span>Saved Houses Wishlist ({savedHouses.length})</span>

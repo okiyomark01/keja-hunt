@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { ProfilePhotoPicker } from '../common/ProfilePhotoPicker';
 import { PasswordCard } from '../common/PasswordCard';
+import { BackBar } from '../common/BackBar';
 import { ShieldCheck, CheckCircle2, Edit3, X, Check } from 'lucide-react';
 
 export const ProfilePage: React.FC = () => {
@@ -42,6 +43,8 @@ export const ProfilePage: React.FC = () => {
   return (
     <div className="bg-slate-50 dark:bg-slate-950 py-6 transition-colors">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+        <BackBar />
+
         {/* Profile Card */}
         <div className="rounded-3xl glass-card border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-xl bg-white dark:bg-slate-900">
           <div className="h-36 bg-gradient-to-r from-emerald-800 via-emerald-600 to-amber-500 relative" />

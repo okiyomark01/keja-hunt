@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
+import { BackBar } from '../common/BackBar';
 import {
   MessageSquare, Send, Phone, Image, Mic, CheckCheck,
   ShieldCheck, Copy, X
@@ -68,6 +69,9 @@ export const ChatPage: React.FC = () => {
   return (
     <div className="bg-slate-50 dark:bg-slate-950 py-8 transition-colors">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="mb-4">
+          <BackBar />
+        </div>
         <div className="rounded-3xl glass-card border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-2xl grid grid-cols-1 md:grid-cols-3 h-[720px] bg-white dark:bg-slate-900">
           {/* Left Column: Conversation List */}
           <div className="border-r border-slate-200 dark:border-slate-800 flex flex-col h-full bg-slate-50/50 dark:bg-slate-950/50">

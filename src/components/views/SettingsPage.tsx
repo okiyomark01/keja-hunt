@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { SelectDropdown } from '../common/SelectDropdown';
+import { BackBar } from '../common/BackBar';
 import { useTheme } from '../../context/ThemeContext';
 import { Sun, Moon, Bell, Lock, Globe, Banknote, ShieldAlert, Trash2 } from 'lucide-react';
 
@@ -15,6 +16,8 @@ export const SettingsPage: React.FC = () => {
   return (
     <div className="bg-slate-50 dark:bg-slate-950 py-6 transition-colors">
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+        <BackBar />
+
         <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">Account Settings</h1>
 
         <div className="p-6 rounded-3xl glass-card border border-slate-200/80 dark:border-slate-800 space-y-6 bg-white dark:bg-slate-900">

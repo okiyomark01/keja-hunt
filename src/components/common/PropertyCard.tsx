@@ -140,7 +140,7 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property, compact = 
       }}
     >
       {/* Image Container with Carousel */}
-      <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100 dark:bg-slate-800 touch-pan-y" {...swipeHandlers}>
+      <div className="relative aspect-[3/2] sm:aspect-[4/3] w-full overflow-hidden bg-slate-100 dark:bg-slate-800 touch-pan-y" {...swipeHandlers}>
         <div className="absolute inset-0 transition-transform duration-500 group-hover:scale-105">
           <AnimatePresence initial={false} custom={direction}>
             <motion.img
@@ -163,17 +163,17 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property, compact = 
         <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-slate-950/45 to-transparent pointer-events-none" />
 
         {/* Top Badges */}
-        <div className="absolute top-4 left-4 right-4 flex items-start justify-between gap-2 z-10 pointer-events-none">
+        <div className="absolute top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 flex items-start justify-between gap-2 z-10 pointer-events-none">
           <div className="flex items-center gap-2 flex-wrap">
             {property.verified && (
-              <span className="px-3 py-1.5 rounded-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-emerald-700 dark:text-emerald-400 text-[11px] font-extrabold tracking-wide flex items-center gap-1.5 shadow-md">
-                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <span className="px-2 py-1 sm:px-3 sm:py-1.5 rounded-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-emerald-700 dark:text-emerald-400 text-[9px] sm:text-[11px] font-extrabold tracking-wide flex items-center gap-1 sm:gap-1.5 shadow-md">
+                <ShieldCheck className="w-3 h-3 sm:w-4 sm:h-4 text-emerald-600 dark:text-emerald-400" />
                 <span>VERIFIED</span>
               </span>
             )}
             {isHotActive(property) && (
-              <span className="px-3 py-1.5 rounded-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-rose-600 dark:text-rose-400 text-[11px] font-extrabold tracking-wide flex items-center gap-1.5 shadow-md">
-                <Flame className="w-4 h-4 text-rose-500" />
+              <span className="px-2 py-1 sm:px-3 sm:py-1.5 rounded-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-rose-600 dark:text-rose-400 text-[9px] sm:text-[11px] font-extrabold tracking-wide flex items-center gap-1 sm:gap-1.5 shadow-md">
+                <Flame className="w-3 h-3 sm:w-4 sm:h-4 text-rose-500" />
                 <span>HOT</span>
               </span>
             )}
@@ -186,10 +186,10 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property, compact = 
             }}
             title={saved ? 'Remove from favourites' : 'Save to favourites'}
             aria-label={saved ? 'Remove from favourites' : 'Save to favourites'}
-            className="pointer-events-auto shrink-0 w-11 h-11 rounded-full bg-white dark:bg-slate-900 shadow-lg flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
+            className="pointer-events-auto shrink-0 w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-white dark:bg-slate-900 shadow-lg flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
           >
             <Heart
-              className={`w-5 h-5 transition-colors ${
+              className={`w-4 h-4 sm:w-5 sm:h-5 transition-colors ${
                 saved ? 'text-rose-500 fill-current' : 'text-slate-900 dark:text-white'
               }`}
             />
@@ -203,27 +203,27 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property, compact = 
               onClick={prevImage}
               disabled={atFirst}
               aria-label="Previous image"
-              className={`p-2 rounded-full bg-white/90 text-slate-900 shadow-md transition-all pointer-events-auto backdrop-blur-sm ${
+              className={`p-1.5 sm:p-2 rounded-full bg-white/90 text-slate-900 shadow-md transition-all pointer-events-auto backdrop-blur-sm ${
                 atFirst ? 'opacity-0 pointer-events-none' : 'hover:bg-white'
               }`}
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
             <button
               onClick={nextImage}
               disabled={atLast}
               aria-label="Next image"
-              className={`p-2 rounded-full bg-white/90 text-slate-900 shadow-md transition-all pointer-events-auto backdrop-blur-sm ${
+              className={`p-1.5 sm:p-2 rounded-full bg-white/90 text-slate-900 shadow-md transition-all pointer-events-auto backdrop-blur-sm ${
                 atLast ? 'opacity-0 pointer-events-none' : 'hover:bg-white'
               }`}
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
           </div>
         )}
 
         {/* Price */}
-        <div className="absolute bottom-4 left-4 z-10 px-2.5 py-1 rounded-lg bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-slate-900 dark:text-white shadow-lg">
+        <div className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-10 px-2.5 py-1 rounded-lg bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-slate-900 dark:text-white shadow-lg">
           <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">KSh </span>
           <span className="text-sm sm:text-base font-extrabold tracking-tight">{property.priceKsh.toLocaleString()}</span>
           <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400"> / month</span>
@@ -231,8 +231,8 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property, compact = 
 
         {/* Photo Counter */}
         {imageCount > 1 && (
-          <div className="absolute bottom-4 right-4 z-10 px-3 py-1.5 rounded-xl bg-slate-900/70 backdrop-blur-md text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg pointer-events-none">
-            <Camera className="w-3.5 h-3.5" />
+          <div className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 z-10 px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl bg-slate-900/70 backdrop-blur-md text-white text-[10px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 shadow-lg pointer-events-none">
+            <Camera className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
             <span>{currentImageIndex + 1} / {imageCount}</span>
           </div>
         )}

@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { PropertyCard } from '../common/PropertyCard';
+import { BackBar } from '../common/BackBar';
 import {
   MapPin, ShieldCheck, Heart, Share2, Phone, MessageSquare,
-  CheckCircle2, Play, Maximize2, ArrowLeft, Clock,
+  CheckCircle2, Play, Clock,
   Bed, Building2, ChevronLeft, ChevronRight, X, Lock,
   Navigation
 } from 'lucide-react';
@@ -137,14 +138,20 @@ export const PropertyDetailsPage: React.FC = () => {
     <div className="bg-slate-50 dark:bg-slate-950 py-5 transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
         {/* Top Breadcrumb & Back */}
-        <div className="flex items-center justify-between">
-          <button
-            onClick={() => setActivePage('property_list')}
-            className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-emerald-600 transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back to Property Listings</span>
-          </button>
+        <div className="flex items-center justify-between gap-3">
+          {/* Two ways out. The listings are where you almost certainly came
+              from, but a signed-in account reaching a details page from its
+              own portal had no route back to it — the navbar menu was the
+              only one, and on a phone that is two taps behind a hamburger. */}
+          <div className="flex items-center gap-2 sm:gap-3 flex-wrap min-w-0">
+            <BackBar to="property_list" label="Back to Property Listings" />
+            {isLoggedIn && (
+              <>
+                <span className="hidden sm:block h-3 w-px bg-slate-300 dark:bg-slate-700 shrink-0" />
+                <BackBar />
+              </>
+            )}
+          </div>
 
           <div className="flex items-center gap-2">
             <button
@@ -169,33 +176,33 @@ export const PropertyDetailsPage: React.FC = () => {
         </div>
 
         {/* Title Header */}
-        <div className="space-y-2">
+        <div className="space-y-1.5 sm:space-y-2">
           {/* Status badges only — building name and water supply read as facts below the title */}
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
             {property.verified && (
-              <span className="px-3 py-1 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center gap-1 shadow-sm">
-                <ShieldCheck className="w-4 h-4 text-amber-300" />
+              <span className="px-2 py-0.5 sm:px-3 sm:py-1 rounded-full bg-emerald-600 text-white text-[10px] sm:text-xs font-bold flex items-center gap-1 shadow-sm">
+                <ShieldCheck className="w-3 h-3 sm:w-4 sm:h-4 text-amber-300" />
                 <span className="sm:hidden">VERIFIED</span>
                 <span className="hidden sm:inline">VERIFIED LANDLORD &amp; CARETAKER</span>
               </span>
             )}
-            <span className="px-3 py-1 rounded-full bg-rose-600 text-white text-xs font-extrabold shadow-sm">
+            <span className="px-2 py-0.5 sm:px-3 sm:py-1 rounded-full bg-rose-600 text-white text-[10px] sm:text-xs font-extrabold shadow-sm">
               ONLY {property.availableUnitsCount || 2} UNITS LEFT
             </span>
           </div>
 
-          <h1 className="text-2xl sm:text-4xl font-extrabold text-slate-900 dark:text-white leading-tight">
+          <h1 className="text-xl sm:text-4xl font-extrabold text-slate-900 dark:text-white leading-tight">
             {property.title}
           </h1>
 
-          <div className="flex flex-col sm:flex-row sm:items-center sm:flex-wrap gap-1.5 sm:gap-x-4 text-xs font-semibold text-slate-600 dark:text-slate-300">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:flex-wrap gap-1 sm:gap-x-4 text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-300">
             <span className="flex items-center gap-1.5">
-              <MapPin className="w-4 h-4 text-emerald-600 shrink-0" />
+              <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 shrink-0" />
               <span>{property.location.street}, {property.location.area}, {property.location.county}</span>
             </span>
             {property.buildingName && (
               <span className="flex items-center gap-1.5">
-                <Building2 className="w-4 h-4 text-amber-500 shrink-0" />
+                <Building2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-500 shrink-0" />
                 <span>{property.buildingName}</span>
               </span>
             )}
@@ -209,7 +216,7 @@ export const PropertyDetailsPage: React.FC = () => {
         {/* Gallery Display */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           {/* Main Image */}
-          <div className="md:col-span-3 relative aspect-[16/9] rounded-3xl overflow-hidden glass-card border border-slate-200/80 dark:border-slate-800 group touch-pan-y" {...gallerySwipe}>
+          <div className="md:col-span-3 relative aspect-[3/2] sm:aspect-[16/9] rounded-3xl overflow-hidden glass-card border border-slate-200/80 dark:border-slate-800 group touch-pan-y" {...gallerySwipe}>
             <div
               className="absolute inset-0 transition-transform duration-500 group-hover:scale-102 cursor-pointer"
               onClick={() => setIsFullscreenGalleryOpen(true)}
@@ -275,14 +282,6 @@ export const PropertyDetailsPage: React.FC = () => {
                 </div>
               </>
             )}
-
-            <button
-              onClick={() => setIsFullscreenGalleryOpen(true)}
-              className="absolute bottom-4 right-4 px-4 py-2 rounded-2xl bg-slate-950/80 backdrop-blur-md text-white text-xs font-bold flex items-center gap-2 shadow-xl hover:bg-slate-900 transition-colors z-10 border border-slate-700/50"
-            >
-              <Maximize2 className="w-4 h-4 text-emerald-400" />
-              <span>Fullscreen View</span>
-            </button>
           </div>
 
           {/* Thumbnail Column — every image is on screen at once, no scrolling.

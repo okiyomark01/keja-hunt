@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
-import { ViewPage, UserRole, FilterState, HouseType, HotRequest, NotificationItem, ToastMessage, Property, SiteReview, ListingAccuracy, HouseTypeInventory, SiteContent, ChatConversation, ChatMessage, LocationArea, HouseTypeDef } from '../types';
+import { ViewPage, UserRole, FilterState, HouseType, HotRequest, NotificationItem, ToastMessage, Property, SiteReview, ListingAccuracy, HouseTypeInventory, SiteContent, ChatConversation, ChatMessage, LocationArea, HouseTypeDef, PropertyHouseUnit } from '../types';
 import { PROPERTIES, MOCK_CONVERSATIONS, MOCK_HOT_REQUESTS, SITE_REVIEWS } from '../data/mockData';
+import { getUnitsForProperty } from '../data/mockUnitsData';
 import { DEFAULT_SITE_CONTENT } from '../data/defaultSiteContent';
 import { DEFAULT_LOCATIONS } from '../data/nairobiLocations';
 import { DEFAULT_HOUSE_TYPES } from '../data/houseTypes';
@@ -26,6 +27,12 @@ interface AppContextType {
   activePage: ViewPage;
   setActivePage: (page: ViewPage) => void;
   properties: Property[];
+  /** Every house unit in the portfolio, keyed by the building it belongs to. */
+  unitsMap: Record<string, PropertyHouseUnit[]>;
+  /** Inserts a new unit or replaces an existing one, by id. */
+  saveUnit: (unit: PropertyHouseUnit) => void;
+  /** Moves one unit between Occupied / Vacant / Cleaning / Maintenance. */
+  setUnitStatus: (propertyId: string, unitId: string, status: PropertyHouseUnit['status']) => void;
   selectedPropertyId: string | null;
   selectedProperty: Property | null;
   setSelectedPropertyId: (id: string | null) => void;
@@ -207,6 +214,8 @@ const formatKenyanPhone = (raw: string): string | null => {
 const CURRENT_USER_AVATAR =
   'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=80';
 
+const PROPERTIES_KEY = 'keja-hunt_properties';
+const UNITS_KEY = 'keja-hunt_units';
 const LOCATIONS_KEY = 'keja-hunt_locations';
 const HOUSE_TYPES_KEY = 'keja-hunt_house_types';
 const SEARCHED_TYPES_KEY = 'keja-hunt_searched_house_types';
@@ -277,6 +286,61 @@ function saveList<T>(key: string, value: T[]): void {
   }
 }
 
+
+/**
+ * Units for every building, hydrated from storage where a landlord has touched
+ * them and seeded from the mock catalogue where they have not.
+ *
+ * A building the user created themselves starts empty rather than seeded: the
+ * seeder invents eight plausible units for any id it does not recognise, and a
+ * block someone added a minute ago should not come back from a refresh with
+ * eight tenants in it.
+ */
+function loadUnits(props: Property[]): Record<string, PropertyHouseUnit[]> {
+  let stored: Record<string, PropertyHouseUnit[]> | null = null;
+  try {
+    const raw = localStorage.getItem(UNITS_KEY);
+    if (raw) stored = JSON.parse(raw) as Record<string, PropertyHouseUnit[]>;
+  } catch (e) {
+    console.error(`Failed to parse ${UNITS_KEY} from localStorage:`, e);
+  }
+
+  const seeded = new Set(PROPERTIES.map(p => p.id));
+  const map: Record<string, PropertyHouseUnit[]> = {};
+  props.forEach(p => {
+    const fromStore = stored?.[p.id];
+    map[p.id] = fromStore ?? (seeded.has(p.id) ? getUnitsForProperty(p.id, p.priceKsh) : []);
+  });
+  return map;
+}
+
+/** An object URL: alive only as long as the page that minted it. */
+const isSessionMedia = (url: string) => url.startsWith('blob:');
+
+/** The picture itself, inline. Storable, but heavy. */
+const isInlineMedia = (url: string) => url.startsWith('data:');
+
+/**
+ * Rewrites a unit's media for storage, dropping whatever the given test marks
+ * as unstorable. Kept generic because two different things need dropping:
+ * object URLs always, since they cannot outlive the page, and inline data only
+ * when the quota says so.
+ */
+function stripMedia(
+  map: Record<string, PropertyHouseUnit[]>,
+  unstorable: (url: string) => boolean
+): Record<string, PropertyHouseUnit[]> {
+  const out: Record<string, PropertyHouseUnit[]> = {};
+  Object.entries(map).forEach(([propertyId, units]) => {
+    out[propertyId] = units.map(u => ({
+      ...u,
+      unitImages: (u.unitImages || []).filter(url => !unstorable(url)),
+      unitVideoUrl: u.unitVideoUrl && unstorable(u.unitVideoUrl) ? undefined : u.unitVideoUrl,
+    }));
+  });
+  return out;
+}
+
 const ACCOUNT_KEY = 'keja-hunt_account';
 const PROFILE_IMAGE_KEY = 'keja-hunt_profile_image';
 const PASSWORD_KEY = 'keja-hunt_password';
@@ -341,7 +405,99 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activePage, setActivePage] = useState<ViewPage>('home');
-  const [properties, setProperties] = useState<Property[]>(PROPERTIES);
+  /**
+   * Seeded from the mock catalogue, then owned by whoever is signed in: a
+   * landlord who adds a block, edits its specs or deletes a listing expects it
+   * to still be that way after a refresh. A stored list replaces the seed
+   * wholesale, the same way locations and house types do, so a deleted listing
+   * does not come back on the next load.
+   *
+   * Buildings carry image URLs rather than uploaded data, so the whole list
+   * stays small enough to sit in localStorage. Unit photos and videos, which
+   * can be data URLs, are deliberately not stored with it.
+   */
+  const [properties, setProperties] = useState<Property[]>(
+    () => loadList(PROPERTIES_KEY, PROPERTIES)
+  );
+
+  /**
+   * The only way listings should change. Seven call sites write to this list;
+   * routing them all through one wrapper is what keeps the stored copy from
+   * drifting out of step with the one on screen.
+   */
+  const mutateProperties = (fn: (prev: Property[]) => Property[]) => {
+    setProperties(prev => {
+      const next = fn(prev);
+      saveList(PROPERTIES_KEY, next);
+      return next;
+    });
+  };
+
+  /**
+   * One copy of the units for the whole app. The landlord, caretaker and admin
+   * consoles each used to hold their own, so a unit added in one was invisible
+   * in the others until a reload — and gone entirely after one.
+   */
+  const [unitsMap, setUnitsMap] = useState<Record<string, PropertyHouseUnit[]>>(
+    () => loadUnits(loadList(PROPERTIES_KEY, PROPERTIES))
+  );
+
+  const persistUnits = (map: Record<string, PropertyHouseUnit[]>) => {
+    // Object URLs never survive the reload they would be read back on, so they
+    // are dropped on the way out rather than restored as a broken image.
+    const storable = stripMedia(map, isSessionMedia);
+    try {
+      localStorage.setItem(UNITS_KEY, JSON.stringify(storable));
+      return;
+    } catch {
+      // Almost always the quota, and almost always an uploaded photo filling
+      // it. Keep the units, drop the pictures, and say so rather than failing
+      // silently and losing the unit itself on the next reload.
+    }
+    try {
+      localStorage.setItem(UNITS_KEY, JSON.stringify(stripMedia(storable, isInlineMedia)));
+      addToast(
+        'Photos not saved offline',
+        'Unit details were saved, but the uploaded photos are too large to keep on this device.',
+        'info'
+      );
+    } catch (e) {
+      console.error(`Failed to save ${UNITS_KEY} to localStorage:`, e);
+    }
+  };
+
+  const mutateUnits = (fn: (prev: Record<string, PropertyHouseUnit[]>) => Record<string, PropertyHouseUnit[]>) => {
+    setUnitsMap(prev => {
+      const next = fn(prev);
+      persistUnits(next);
+      return next;
+    });
+  };
+
+  /** Insert or replace, by unit id, under the building the unit names. */
+  const saveUnit = (unit: PropertyHouseUnit) => {
+    mutateUnits(prev => {
+      const units = prev[unit.propertyId] || [];
+      const exists = units.some(u => u.id === unit.id);
+      return {
+        ...prev,
+        [unit.propertyId]: exists
+          ? units.map(u => (u.id === unit.id ? unit : u))
+          : [unit, ...units],
+      };
+    });
+  };
+
+  const setUnitStatus = (
+    propertyId: string,
+    unitId: string,
+    status: PropertyHouseUnit['status']
+  ) => {
+    mutateUnits(prev => ({
+      ...prev,
+      [propertyId]: (prev[propertyId] || []).map(u => (u.id === unitId ? { ...u, status } : u)),
+    }));
+  };
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>('prop-1');
   const [userRole, setUserRole] = useState<UserRole>('tenant');
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
@@ -909,7 +1065,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updatePropertyInventory = (propertyId: string, inventory: HouseTypeInventory[]) => {
-    setProperties(prev =>
+    mutateProperties(prev =>
       prev.map(p => {
         if (p.id === propertyId) {
           const totalAvailable = inventory.reduce((sum, item) => sum + (item.availableUnits || 0), 0);
@@ -939,7 +1095,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unitInventory?: HouseTypeInventory[];
     }
   ) => {
-    setProperties(prev =>
+    mutateProperties(prev =>
       prev.map(p => {
         if (p.id === propertyId) {
           const inventory = updatedData.unitInventory || p.unitInventory || [];
@@ -975,11 +1131,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addProperty = (newProperty: Property) => {
-    setProperties(prev => [newProperty, ...prev]);
+    mutateProperties(prev => [newProperty, ...prev]);
   };
 
   const updateListingCard: AppContextType['updateListingCard'] = (propertyId, data) => {
-    setProperties(prev =>
+    mutateProperties(prev =>
       prev.map(p => {
         if (p.id !== propertyId) return p;
         return {
@@ -1001,7 +1157,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteProperty = (propertyId: string) => {
     const property = properties.find(p => p.id === propertyId);
-    setProperties(prev => prev.filter(p => p.id !== propertyId));
+    mutateProperties(prev => prev.filter(p => p.id !== propertyId));
     // Anything still pointing at the deleted listing has to let go of it, or
     // the details page falls back to showing an unrelated house.
     setSavedPropertyIds(prev => prev.filter(id => id !== propertyId));
@@ -1061,7 +1217,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     // The listing carries its own expiry so the marquee, badges and alerts can
     // all drop it the moment the slot lapses, with nothing left to sweep.
-    setProperties(prev =>
+    mutateProperties(prev =>
       prev.map(p => (p.id === request.propertyId ? { ...p, hot: true, hotUntil: expiresAt } : p))
     );
 
@@ -1133,7 +1289,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         navigateToProperty,
         updatePropertyInventory,
         updatePropertyDetails,
-        addProperty: (newProperty: Property) => setProperties(prev => [newProperty, ...prev]),
+        addProperty: (newProperty: Property) => mutateProperties(prev => [newProperty, ...prev]),
+        unitsMap,
+        saveUnit,
+        setUnitStatus,
         updateListingCard,
         deleteProperty,
         hotRequests,

@@ -1,9 +1,10 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
-import { getUnitsForProperty, calculatePropertyStats } from '../../data/mockUnitsData';
+import { calculatePropertyStats } from '../../data/mockUnitsData';
 import { PropertyHouseUnit } from '../../types';
 import { UnitUploadModal } from '../common/UnitUploadModal';
 import { UnitInventoryManager } from '../common/UnitInventoryManager';
+import { PortalSidebar, PortalSidebarTrigger } from '../common/PortalSidebar';
 import { EditBuildingModal } from '../common/EditBuildingModal';
 import { AddBuildingModal } from '../common/AddBuildingModal';
 import { EditListingCardModal } from '../common/EditListingCardModal';
@@ -33,21 +34,24 @@ type BuildingTab = 'units' | 'inventory';
 const CARETAKER_NAME = 'Juma Omondi';
 
 export const CaretakerDashboard: React.FC = () => {
-  const { setActivePage, addToast, properties, hotRequests, requestHotSlot } = useApp();
+  const { setActivePage, addToast, properties, hotRequests, requestHotSlot, unitsMap, saveUnit, setUnitStatus } = useApp();
 
   const [view, setView] = useState<CaretakerView>({ kind: 'overview' });
   const [buildingTab, setBuildingTab] = useState<BuildingTab>('units');
   const [sidebarSearch, setSidebarSearch] = useState<string>('');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
 
-  // Units state management
-  const [unitsMap, setUnitsMap] = useState<Record<string, PropertyHouseUnit[]>>(() => {
-    const initial: Record<string, PropertyHouseUnit[]> = {};
-    properties.forEach(p => {
-      initial[p.id] = getUnitsForProperty(p.id, p.priceKsh);
-    });
-    return initial;
-  });
+  // Switching view here never changes `activePage`, so App's scroll reset does
+  // not fire: opening a building from halfway down the dashboard dropped you
+  // halfway down the building. Every switch starts at the top, the same way a
+  // page navigation does.
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+    // Same reason as the landlord dashboard: on a phone the sidebar stacks
+    // above the content, so it has to get out of the way once a building or
+    // tab is chosen, whichever control did the choosing.
+    setIsMobileSidebarOpen(false);
+  }, [view.kind, view.kind === 'building' ? view.propertyId : null, buildingTab]);
 
   const [unitSearchQuery, setUnitSearchQuery] = useState<string>('');
 
@@ -138,25 +142,12 @@ export const CaretakerDashboard: React.FC = () => {
   );
 
   const updateUnitStatus = (unitId: string, newStatus: PropertyHouseUnit['status']) => {
-    setUnitsMap(prev => ({
-      ...prev,
-      [selectedProperty.id]: (prev[selectedProperty.id] || []).map(u =>
-        u.id === unitId ? { ...u, status: newStatus } : u
-      )
-    }));
+    setUnitStatus(selectedProperty.id, unitId, newStatus);
     addToast('Status Updated', `House unit status changed to "${newStatus}"`, 'success');
   };
 
   const handleSaveUnit = (savedUnit: PropertyHouseUnit) => {
-    setUnitsMap(prev => {
-      const propUnits = prev[savedUnit.propertyId] || [];
-      const exists = propUnits.some(u => u.id === savedUnit.id);
-      const updated = exists
-        ? propUnits.map(u => u.id === savedUnit.id ? savedUnit : u)
-        : [savedUnit, ...propUnits];
-
-      return { ...prev, [savedUnit.propertyId]: updated };
-    });
+    saveUnit(savedUnit);
 
     addToast(
       'Unit Upload Saved',
@@ -172,27 +163,26 @@ export const CaretakerDashboard: React.FC = () => {
             actions stay reachable however far down the unit list you are.
             One row instead of three: the badge and stats sit inline with the
             name rather than stacked above and below it. */}
-        <div className="sticky top-[3.75rem] z-30 rounded-2xl bg-gradient-to-r from-emerald-900 via-emerald-800 to-slate-900 text-white px-3 py-2.5 sm:px-5 flex items-center justify-between gap-2 sm:gap-3 shadow-lg">
-          <div className="min-w-0 flex items-baseline gap-2.5">
-            <h1 className="text-sm sm:text-base font-extrabold text-white truncate">
-              Juma Omondi
-            </h1>
-            <span className="hidden sm:inline text-[11px] text-emerald-100/70 truncate">
-              Kilimani &amp; Westlands • {properties.length} blocks • {' '}
-              <span className="font-bold text-amber-300">4.9★</span>
-            </span>
+        <div className="sticky top-[3.75rem] z-30 rounded-2xl bg-gradient-to-r from-emerald-900 via-emerald-800 to-slate-900 text-white px-2.5 py-2 sm:px-5 sm:py-2.5 flex items-center justify-between gap-2 sm:gap-3 shadow-lg">
+          <div className="min-w-0 flex items-center gap-2 sm:gap-2.5">
+            <PortalSidebarTrigger
+              onClick={() => setIsMobileSidebarOpen(true)}
+              label="Assigned Buildings"
+              tone="dark"
+            />
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-extrabold text-white truncate leading-tight">
+                Juma Omondi
+              </h1>
+              <span className="block text-[10px] sm:text-[11px] text-emerald-100/70 truncate">
+                {properties.length} blocks • <span className="font-bold text-amber-300">4.9★</span>
+              </span>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
-              aria-label="Open sidebar menu"
-              className="lg:hidden flex items-center justify-center w-9 h-9 rounded-xl bg-white/20 text-white backdrop-blur-md"
-            >
-              <LayoutDashboard className="w-4 h-4 text-emerald-300" />
-            </button>
-
-            {/* Step 1: create the parent block */}
+            {/* Only the building lives at this level — a unit is added from
+                inside the open building, where its block is unambiguous. */}
             <button
               onClick={() => setIsAddBuildingOpen(true)}
               className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black shadow-sm transition-all flex items-center gap-1.5"
@@ -202,30 +192,17 @@ export const CaretakerDashboard: React.FC = () => {
               <Building2 className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">+ Add Building</span>
             </button>
-
-            {/* Step 2: add a unit to an existing block */}
-            <button
-              onClick={() => {
-                setEditingUnit(null);
-                setIsUnitModalOpen(true);
-              }}
-              className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold shadow-sm transition-colors flex items-center gap-1.5"
-              aria-label="Upload a unit and video"
-              title="Upload specific unit door number and video tour to an existing building"
-            >
-              <PlusCircle className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">+ Upload Unit</span>
-            </button>
           </div>
         </div>
 
         {/* Sidebar + Main Content Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* SIDEBAR — one job: pick the overview, or pick a building. */}
-          <aside
-            className={`lg:col-span-4 xl:col-span-3 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 p-4 rounded-3xl shadow-sm space-y-4 lg:sticky lg:top-[7.5rem] ${
-              isMobileSidebarOpen ? 'block' : 'hidden lg:block'
-            }`}
+          {/* SIDEBAR — one job: pick the overview, or pick a building.
+              A column from lg, a drawer below it. */}
+          <PortalSidebar
+            open={isMobileSidebarOpen}
+            onClose={() => setIsMobileSidebarOpen(false)}
+            title="Assigned Buildings"
           >
             <button
               onClick={() => {
@@ -295,7 +272,17 @@ export const CaretakerDashboard: React.FC = () => {
                 })}
               </div>
             </div>
-          </aside>
+
+            {/* The way out of the portal. At the foot of the panel rather than
+                above the header, where it cost a full row on a phone. */}
+            <button
+              onClick={() => setActivePage('home')}
+              className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold flex items-center gap-2.5 transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>Back to Home</span>
+            </button>
+          </PortalSidebar>
 
           {/* MAIN CONTENT */}
           <div className="lg:col-span-8 xl:col-span-9 space-y-6">
@@ -549,8 +536,12 @@ export const CaretakerDashboard: React.FC = () => {
                       key={unit.id}
                       className="p-5 rounded-3xl glass-card border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3 shadow-sm hover:border-emerald-500/50 transition-all"
                     >
-                      <div className="flex items-center justify-between">
-                        <div>
+                      {/* Stacked until xl: the units grid goes two-up from md, so
+                          from md to lg the card is only ~350px and the fixed
+                          status select squeezed the house number until
+                          "(Two Bedroom)" broke onto its own line. */}
+                      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2">
+                        <div className="min-w-0">
                           <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
                             {unit.unitNumber} <span className="text-xs font-semibold text-slate-500">({unit.houseType})</span>
                           </h3>
@@ -560,7 +551,7 @@ export const CaretakerDashboard: React.FC = () => {
                         <UnitStatusSelect
                           value={unit.status}
                           onChange={(status) => updateUnitStatus(unit.id, status)}
-                          className="w-48 shrink-0"
+                          className="w-full xl:w-48 shrink-0"
                         />
                       </div>
 
