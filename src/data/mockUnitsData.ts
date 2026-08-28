@@ -336,7 +336,16 @@ export function calculatePropertyStats(units: PropertyHouseUnit[]) {
   const vacantReady = units.filter(u => u.status === 'Vacant - Ready for Viewing').length;
   const cleaning = units.filter(u => u.status === 'Cleaning in Progress').length;
   const maintenance = units.filter(u => u.status === 'Maintenance / Repairs').length;
-  const vacantTotal = total - occupied;
+  /**
+   * Units a hunter could actually be shown.
+   *
+   * Cleaning counts — it is lettable within days, and the unit filter in the
+   * landlord console already groups it with vacant. Maintenance does not: a
+   * unit under repair cannot be viewed, and counting it as vacant told a
+   * caretaker they had a house to show that they did not. It is reported
+   * separately as `maintenance`.
+   */
+  const vacantTotal = vacantReady + cleaning;
   const totalMonthlyRent = units.reduce((acc, u) => u.status === 'Occupied' ? acc + u.rentKsh : acc, 0);
   const potentialMonthlyRent = units.reduce((acc, u) => acc + u.rentKsh, 0);
   const occupancyPercentage = total > 0 ? Math.round((occupied / total) * 100) : 0;

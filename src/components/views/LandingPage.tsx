@@ -18,7 +18,7 @@ import { motion, AnimatePresence } from 'motion/react';
 export const LandingPage: React.FC = () => {
   const {
     setActivePage, setFilterState, resetFilters, navigateToProperty,
-    filterState, siteContent, userRole, locations, houseTypes, properties
+    filterState, siteContent, userRole, locations, houseTypes, properties, catalogueError
   } = useApp();
 
   // Hero Search Form State
@@ -295,11 +295,35 @@ export const LandingPage: React.FC = () => {
         {/* Three rows of three on a wide screen. The grid does the wrapping, so
             the extra rows need no markup of their own. Hot units lead: the top
             of this section is what the slot is sold on. */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {hotFirst(properties).slice(0, 9).map((prop) => (
-            <PropertyCard key={prop.id} property={prop} />
-          ))}
-        </div>
+        {/* An empty grid is ambiguous: it looks the same whether there are no
+            listings or the query that fetches them failed. Say which. */}
+        {catalogueError ? (
+          <div className="p-8 rounded-3xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-center">
+            <p className="text-sm font-extrabold text-red-800 dark:text-red-300">
+              Listings could not be loaded
+            </p>
+            <p className="text-xs text-red-700 dark:text-red-400 mt-1">{catalogueError}</p>
+            <button
+              onClick={() => window.location.reload()}
+              className="mt-3 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold"
+            >
+              Try again
+            </button>
+          </div>
+        ) : properties.length === 0 ? (
+          <div className="p-8 rounded-3xl bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 text-center">
+            <p className="text-sm font-bold text-slate-700 dark:text-slate-300">No listings yet</p>
+            <p className="text-xs text-slate-500 mt-1">
+              Houses appear here as landlords and caretakers add them.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {hotFirst(properties).slice(0, 9).map((prop) => (
+              <PropertyCard key={prop.id} property={prop} />
+            ))}
+          </div>
+        )}
       </section>
 
       {/* --------------------------------------------------

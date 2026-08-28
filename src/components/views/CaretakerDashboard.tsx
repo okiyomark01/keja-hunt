@@ -119,6 +119,16 @@ export const CaretakerDashboard: React.FC = () => {
 
   // A building is only "selected" while its page is open. The overview owns no
   // building, so nothing downstream has to guess which one it means.
+  /** Every unit under repair across the blocks this caretaker manages. */
+  const unitsUnderRepair = useMemo(
+    () => properties.flatMap(p =>
+      (unitsMap[p.id] ?? [])
+        .filter(u => u.status === 'Maintenance / Repairs')
+        .map(unit => ({ unit, buildingName: p.buildingName || p.title }))
+    ),
+    [properties, unitsMap]
+  );
+
   const selectedProperty =
     view.kind === 'building'
       ? properties.find(p => p.id === view.propertyId) || properties[0]
@@ -380,9 +390,29 @@ export const CaretakerDashboard: React.FC = () => {
                       <Wrench className="w-4 h-4 text-amber-500" />
                       <span>Repairs &amp; Plumber Logs</span>
                     </h3>
-                    <div className="p-3.5 rounded-2xl bg-amber-500/10 text-amber-900 dark:text-amber-300 text-xs">
-                      Unit Apt 203 requested a shower head replacement. A plumber has been assigned.
-                    </div>
+                    {/* The units actually under repair, rather than a fixed
+                        example. A caretaker opening this panel needs to know
+                        which of their houses are out of service today. */}
+                    {unitsUnderRepair.length === 0 ? (
+                      <p className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 text-slate-500 text-xs">
+                        Nothing under repair across your blocks right now.
+                      </p>
+                    ) : (
+                      <ul className="space-y-2">
+                        {unitsUnderRepair.map(({ unit, buildingName }) => (
+                          <li
+                            key={unit.id}
+                            className="p-3.5 rounded-2xl bg-amber-500/10 text-amber-900 dark:text-amber-300 text-xs"
+                          >
+                            <span className="font-bold">Unit {unit.unitNumber}</span>
+                            {' · '}{buildingName}
+                            <span className="block text-[11px] opacity-80 mt-0.5">
+                              {unit.houseType} on floor {unit.floor} — out of service until repairs finish.
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
 
                   <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-3">

@@ -485,8 +485,20 @@ export async function getBuilding(propertyId: string): Promise<Property | null> 
   return snap.exists() ? toProperty(snap.id, snap.data()) : null;
 }
 
-/** Live public catalogue, so a new listing appears without a refresh. */
-export function watchPublicBuildings(cb: (props: Property[]) => void, max = 60): () => void {
+/**
+ * Live public catalogue, so a new listing appears without a refresh.
+ *
+ * `onError` matters more than it looks. When this query fails — a missing
+ * index is the usual cause, and the emulator does not enforce indexes so it
+ * fails only against the real project — the catalogue simply stays empty. A
+ * blank page with an error buried in the console is indistinguishable from
+ * "there are no listings yet", so the caller is given the failure to show.
+ */
+export function watchPublicBuildings(
+  cb: (props: Property[]) => void,
+  max = 60,
+  onError?: (err: unknown) => void
+): () => void {
   const constraints: QueryConstraint[] = [
     where('publiclyVisible', '==', true),
     orderBy('createdAt', 'desc'),
@@ -495,7 +507,10 @@ export function watchPublicBuildings(cb: (props: Property[]) => void, max = 60):
   return onSnapshot(
     query(propsCol(), ...constraints),
     snap => cb(snap.docs.map(d => toProperty(d.id, d.data()))),
-    err => console.error('[keja-hunt] properties subscription failed:', err)
+    err => {
+      console.error('[keja-hunt] properties subscription failed:', err);
+      onError?.(err);
+    }
   );
 }
 

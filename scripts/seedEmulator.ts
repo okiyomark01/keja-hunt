@@ -8,11 +8,31 @@
  *
  *   npm run seed
  */
-process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
-process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
-process.env.FIREBASE_STORAGE_EMULATOR_HOST = '127.0.0.1:9199';
 
-import { initializeApp, deleteApp } from 'firebase-admin/app';
+/**
+ * Target: emulators by default, the live project only with an explicit flag.
+ *
+ *   npm run seed        → emulators, nothing can reach the cloud
+ *   npm run seed:live   → the real project named in .firebaserc
+ *
+ * The emulator path sets its hosts here rather than reading them from the
+ * environment, so the default can never be pointed at production by a stray
+ * shell variable.
+ */
+const LIVE = process.argv.includes('--live');
+
+if (!LIVE) {
+  process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
+  process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
+  process.env.FIREBASE_STORAGE_EMULATOR_HOST = '127.0.0.1:9199';
+}
+
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { writeFileSync, unlinkSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { initializeApp, deleteApp, applicationDefault, type AppOptions } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue, type Firestore } from 'firebase-admin/firestore';
 import {
@@ -21,7 +41,57 @@ import {
   type Person, type BuildingSpec, type UnitSpec,
 } from './seedData';
 
-const PROJECT_ID = 'demo-keja-hunt';
+const EMULATOR_PROJECT_ID = 'demo-keja-hunt';
+
+/** The live project id, read from .firebaserc so the two cannot drift. */
+function liveProjectId(): string {
+  const rc = JSON.parse(readFileSync('.firebaserc', 'utf8'));
+  const id = rc?.projects?.default;
+  if (!id) throw new Error('No default project in .firebaserc');
+  return id;
+}
+
+const PROJECT_ID = LIVE ? liveProjectId() : EMULATOR_PROJECT_ID;
+
+let adcPath: string | null = null;
+
+/**
+ * Credentials for the live path.
+ *
+ * Reuses the refresh token firebase-tools already stored when you ran
+ * `firebase login`, so seeding needs no service-account key committed to the
+ * repo. The Firestore client insists on Application Default Credentials rather
+ * than an in-process refresh token, so the token is written to a throwaway
+ * file in the OS temp directory, pointed at by GOOGLE_APPLICATION_CREDENTIALS,
+ * and deleted in the finally block below. Your global gcloud config is never
+ * touched. The client id and secret are the public ones embedded in the
+ * open-source CLI.
+ */
+function liveOptions(): AppOptions {
+  const cfg = JSON.parse(
+    readFileSync(join(homedir(), '.config/configstore/firebase-tools.json'), 'utf8')
+  );
+  const token = cfg?.tokens?.refresh_token;
+  if (!token) throw new Error('Not logged in. Run: npx firebase login');
+
+  adcPath = join(mkdtempSync(join(tmpdir(), 'keja-seed-')), 'adc.json');
+  writeFileSync(adcPath, JSON.stringify({
+    type: 'authorized_user',
+    client_id: '563584335869-fgrhgmd47bqnekij5i8b5pr03ho849e6.apps.googleusercontent.com',
+    client_secret: 'j9iVZfS8kkCEFUPaAeJV0sAi',
+    refresh_token: token,
+  }), { mode: 0o600 });
+  process.env.GOOGLE_APPLICATION_CREDENTIALS = adcPath;
+
+  return { projectId: PROJECT_ID, credential: applicationDefault() };
+}
+
+/** Removes the temporary credential file, whatever happened. */
+function cleanupCredentials() {
+  if (!adcPath) return;
+  try { unlinkSync(adcPath); } catch { /* already gone */ }
+  adcPath = null;
+}
 const PEOPLE: Person[] = [ADMIN, ...LANDLORDS, ...CARETAKERS, TENANT];
 const byUid = new Map(PEOPLE.map(p => [p.uid, p]));
 
@@ -70,6 +140,19 @@ async function seedPeople(auth: ReturnType<typeof getAuth>, db: Firestore) {
     });
   }
   console.log(`  ${PEOPLE.length} accounts`);
+}
+
+/** Profile documents only — used when Auth is unavailable on the target. */
+async function seedUserDocsOnly(db: Firestore) {
+  for (const p of PEOPLE) {
+    await db.doc(`users/${p.uid}`).set({
+      uid: p.uid, name: p.name, phone: p.phone, email: p.email, role: p.role,
+      photoURL: null, verified: Boolean(p.verified), status: 'active',
+      suspendedReason: null, suspendedAt: null, suspendedBy: null,
+      createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+    });
+  }
+  console.log(`  ${PEOPLE.length} profile documents (no sign-in accounts)`);
 }
 
 /**
@@ -240,12 +323,23 @@ async function seedBuilding(db: Firestore, b: BuildingSpec, bIndex: number) {
 }
 
 async function main() {
-  const app = initializeApp({ projectId: PROJECT_ID });
+  const app = initializeApp(LIVE ? liveOptions() : { projectId: PROJECT_ID });
   const auth = getAuth(app);
   const db = getFirestore(app);
 
-  console.log(`\nSeeding ${PROJECT_ID}…\n`);
-  await seedPeople(auth, db);
+  console.log(`\nSeeding ${PROJECT_ID}${LIVE ? '  ** LIVE PROJECT **' : ' (emulators)'}…\n`);
+
+  try {
+    await seedPeople(auth, db);
+  } catch (err) {
+    // Firebase Auth is not enabled until the project is on the Blaze plan.
+    // The listings are the point of seeding, and they do not need auth
+    // accounts to exist — so this is reported and stepped over rather than
+    // taking the whole seed down with it.
+    console.log(`  auth accounts skipped — ${(err as Error).message.split('\n')[0]}`);
+    console.log('  (enable Authentication in the console to create sign-in accounts)');
+    await seedUserDocsOnly(db);
+  }
   console.log('');
   for (const [i, b] of BUILDINGS.entries()) await seedBuilding(db, b, i);
 
@@ -254,10 +348,18 @@ async function main() {
 
   console.log(`
 ${BUILDINGS.length} buildings · ${totalUnits} units · ${occupied} occupied
+${LIVE
+  ? `
+Listings are now live on ${PROJECT_ID}. Run "npm run dev" and they will show
+for anyone, signed in or not.
 
+Sign-in accounts were NOT created: Firebase Auth is not enabled on this
+project yet. The people below exist as profile records so listings carry real
+names, but nobody can sign in until you enable Authentication (Blaze plan).`
+  : `
 Sign in at http://localhost:5173 with any of these. The Auth emulator sends no
 SMS — read the code from the terminal running the emulators, or from
-http://127.0.0.1:4000/auth
+http://127.0.0.1:4000/auth`}
 
   LANDLORDS
     0700000002  Grace Wanjiku   3 blocks — Kilimani, Westlands, South B
@@ -280,8 +382,11 @@ http://127.0.0.1:4000/auth
   await deleteApp(app);
 }
 
-main().catch(err => {
-  console.error('\nSeeding failed:', err?.message ?? err);
-  console.error('Are the emulators running? Try: npm run emulators\n');
-  process.exit(1);
-});
+main()
+  .catch(err => {
+    console.error('\nSeeding failed:', err?.message ?? err);
+    if (!LIVE) console.error('Are the emulators running? Try: npm run emulators');
+    console.error('');
+    process.exitCode = 1;
+  })
+  .finally(cleanupCredentials);

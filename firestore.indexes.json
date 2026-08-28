@@ -1,36 +1,23 @@
 {
+  "//": [
+    "Only queries that combine fields need a declared index; single-field",
+    "equality and a lone orderBy are indexed automatically.",
+    "",
+    "The emulator does NOT enforce indexes, so a missing one passes every",
+    "local test and fails only against the real project. These two were",
+    "derived by reading every where()/orderBy() in src/services/firebase.",
+    "",
+    "  properties  publiclyVisible + createdAt  -> public browse and the live",
+    "              catalogue subscription (properties.ts)",
+    "  units       floor + unitNumber           -> a building's unit list,",
+    "              ordered by floor then door number (units.ts)"
+  ],
   "indexes": [
     {
       "collectionGroup": "properties",
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "publiclyVisible", "order": "ASCENDING" },
-        { "fieldPath": "hot", "order": "DESCENDING" },
-        { "fieldPath": "createdAt", "order": "DESCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "properties",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "publiclyVisible", "order": "ASCENDING" },
-        { "fieldPath": "location.area", "order": "ASCENDING" },
-        { "fieldPath": "priceKsh", "order": "ASCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "properties",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "caretakerIds", "arrayConfig": "CONTAINS" },
-        { "fieldPath": "createdAt", "order": "DESCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "properties",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "landlordId", "order": "ASCENDING" },
         { "fieldPath": "createdAt", "order": "DESCENDING" }
       ]
     },
@@ -38,7 +25,6 @@
       "collectionGroup": "units",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "propertyId", "order": "ASCENDING" },
         { "fieldPath": "floor", "order": "ASCENDING" },
         { "fieldPath": "unitNumber", "order": "ASCENDING" }
       ]

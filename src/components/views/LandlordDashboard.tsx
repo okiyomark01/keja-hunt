@@ -462,7 +462,7 @@ export const LandlordDashboard: React.FC = () => {
                       }}
                       options={properties.map(p => ({
                         value: p.id,
-                        label: `${p.title} — ${p.location.area} (${p.availableUnitsCount || 3} vacant)`,
+                        label: `${p.title} — ${p.location.area} (${p.availableUnitsCount ?? 0} vacant)`,
                       }))}
                       variant="sidebar"
                       ariaLabel="Quick building switcher"

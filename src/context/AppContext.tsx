@@ -42,6 +42,8 @@ interface AppContextType {
    * this is the full catalogue and the dashboards behave as they always did.
    */
   managedProperties: Property[];
+  /** Non-null when the listings query failed — an empty list then means an error, not an empty catalogue. */
+  catalogueError: string | null;
   /** Every house unit in the portfolio, keyed by the building it belongs to. */
   unitsMap: Record<string, PropertyHouseUnit[]>;
   /** Inserts a new unit or replaces an existing one, by id. */
@@ -538,6 +540,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       setProperties(merged);
+      setCatalogueError(null);
+    }, 60, err => {
+      // A silently empty catalogue reads as "no listings yet", which is the
+      // wrong story when the real cause is a query that could not run.
+      const message = friendlyError(err, 'Listings could not be loaded.');
+      setCatalogueError(message);
+      addToast('Listings unavailable', message, 'error');
     });
 
     return unsub;
@@ -620,6 +629,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     return () => unsubs.forEach(fn => fn());
   }, [backendLive, watchedKey]);
+
+  /** Set when the live catalogue query fails, so the UI can say so. */
+  const [catalogueError, setCatalogueError] = useState<string | null>(null);
 
   const [localRole, setLocalRole] = useState<UserRole>('tenant');
   const [localIsLoggedIn, setLocalIsLoggedIn] = useState<boolean>(false);
@@ -1487,6 +1499,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         backendLive,
         currentUid: auth.fbUser?.uid ?? null,
         managedProperties,
+        catalogueError,
         siteReviews,
         hasReviewedSite,
         addSiteReview,
