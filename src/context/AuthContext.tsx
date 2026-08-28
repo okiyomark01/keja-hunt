@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { UserRole } from '../types';
 import type { UserDoc } from '../types/backend';
-import { isFirebaseConfigured } from '../services/firebase/app';
+import { isFirebaseConfigured, getAuthOrThrow } from '../services/firebase/app';
 import {
   watchAuthState, sendOtp as fbSendOtp, confirmOtp as fbConfirmOtp,
   signInWithGoogle as fbGoogle, signOutUser, formatE164ForDisplay,
@@ -132,8 +132,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
 
     completeProfile: async (draft) => {
-      if (!fbUser) throw new Error('Sign in first.');
-      await createUser(fbUser, draft);
+      /*
+       * Falls back to the SDK's own currentUser.
+       *
+       * The register page verifies a code and creates the profile in one
+       * handler. At that moment React has not re-rendered, so `fbUser` in this
+       * closure is still the pre-sign-in value — but Firebase updates
+       * auth.currentUser synchronously when the credential resolves, so it is
+       * the reliable source here.
+       */
+      const user = fbUser ?? getAuthOrThrow().currentUser;
+      if (!user) throw new Error('Sign in first.');
+      await createUser(user, draft);
     },
 
     updateProfile: async (patch) => {

@@ -340,42 +340,18 @@ export const LoginPage: React.FC = () => {
             makes the retry fail for a reason the user cannot act on. */}
         <div id={RECAPTCHA_CONTAINER_ID} />
 
-        {backendLive ? (
-          /*
-           * There is no separate registration screen with a backend: verifying
-           * a number we have not seen before IS the sign-up, and the profile
-           * step follows automatically.
-           *
-           * The previous copy here said so in a sentence and nothing more,
-           * which read as a link people then tried to click. So the sentence
-           * is now explicit that no second step exists, and the control beside
-           * it does the one useful thing — puts the caret in the number field
-           * — rather than being decorative text.
-           */
-          <div className="pt-1 border-t border-slate-100 dark:border-slate-800 space-y-2">
-            <p className="text-center text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              <span className="font-bold text-slate-700 dark:text-slate-300">First time here?</span>{' '}
-              There is no separate sign-up. Enter your number above — once the code checks out
-              we will ask for your name and whether you are a tenant, landlord or caretaker.
-            </p>
-            {step === 'otp' && (
-              <button
-                type="button"
-                onClick={() => { auth.cancelOtp(); setStep('phone'); }}
-                className="w-full text-center text-xs font-bold text-emerald-600 hover:text-emerald-500 underline"
-              >
-                Use a different number
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="text-center text-xs text-slate-400">
-            Don't have an account?{' '}
-            <button onClick={() => setActivePage('register')} className="text-emerald-600 font-bold underline">
-              Register Here
-            </button>
-          </div>
-        )}
+        {/* Registration is a page of its own again, and it carries its own
+            verification — so this is a real link, not a sentence describing
+            what to do instead of one. */}
+        <div className="text-center text-xs text-slate-400">
+          Don't have an account?{' '}
+          <button
+            onClick={() => setActivePage('register')}
+            className="text-emerald-600 font-bold underline"
+          >
+            Register Here
+          </button>
+        </div>
       </div>
     </div>
   );

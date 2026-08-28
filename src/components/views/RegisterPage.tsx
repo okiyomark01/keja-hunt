@@ -1,31 +1,51 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { friendlyError } from '../../services/firebase/errors';
+import { toE164 } from '../../services/firebase/auth';
 import { SelectDropdown } from '../common/SelectDropdown';
 import { UserRole } from '../../types';
 import { ShieldCheck, User, Phone, Mail, ArrowRight, Loader2 } from 'lucide-react';
 
+/** Digits in the SMS code — Firebase sends six and cannot be asked for fewer. */
+const OTP_LENGTH = 6;
+
+/** Its own reCAPTCHA mount, separate from the login screen's. */
+const RECAPTCHA_CONTAINER_ID = 'keja-hunt-recaptcha-register';
+
 /**
- * Two jobs, depending on whether there is a backend.
+ * Registration: a screen of its own, reached from the login page.
  *
- * With Firebase this is **profile completion**, not registration: the person is
- * already authenticated, but phone sign-in returns no name and Google returns
- * no role, so the account cannot be used until this is filled in. App renders
- * it automatically whenever the session is 'incomplete', which is why there is
- * no longer a separate "register" link to reach it by.
+ * It carries the whole sign-up — details first, then the SMS verification —
+ * rather than sending people to the login screen to be verified and bouncing
+ * them back. Someone who has decided to create an account should be able to do
+ * it in one place.
  *
- * Without Firebase it is the original local registration form.
+ * Three situations, one component:
+ *
+ *   signup      not signed in, backend live. Collect details, verify the
+ *               number here, then write the profile. Two steps, one page.
+ *   completing  already authenticated with no profile — a Google sign-in, or
+ *               a session that was interrupted after verification. The number
+ *               is already proven, so it skips straight to the details.
+ *   local       no Firebase configured. The original prototype form.
  */
 export const RegisterPage: React.FC = () => {
   const { setActivePage, addToast, backendLive, login } = useApp();
   const auth = useAuth();
+
   const [role, setRole] = useState<UserRole>('tenant');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const [step, setStep] = useState<'details' | 'otp'>('details');
+  const [otpDigits, setOtpDigits] = useState<string[]>(() => Array(OTP_LENGTH).fill(''));
+  const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const isOtpComplete = otpDigits.every(Boolean);
+
+  /** Authenticated but with no profile: the number is already verified. */
   const completing = backendLive && auth.status === 'incomplete';
 
   // Google hands over a name and email; the phone route hands over a number.
@@ -37,9 +57,57 @@ export const RegisterPage: React.FC = () => {
     setPhone(prev => prev || auth.fbUser?.phoneNumber || '');
   }, [auth.fbUser]);
 
-  const handleRegister = async (e: React.FormEvent) => {
+  // The code arrives by SMS and typing it is the next thing that happens, so
+  // the caret is already waiting. After paint, or the input does not exist yet.
+  useEffect(() => {
+    if (step === 'otp') otpRefs.current[0]?.focus();
+  }, [step]);
+
+  const writeDigits = (start: number, text: string) => {
+    const incoming = text.replace(/\D/g, '');
+    if (!incoming) return;
+    setOtpDigits(prev => {
+      const next = [...prev];
+      for (let i = 0; i < incoming.length && start + i < OTP_LENGTH; i++) {
+        next[start + i] = incoming[i];
+      }
+      return next;
+    });
+    otpRefs.current[Math.min(start + incoming.length, OTP_LENGTH - 1)]?.focus();
+  };
+
+  const handleOtpKeyDown = (index: number) => (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace') {
+      e.preventDefault();
+      const target = otpDigits[index] ? index : index - 1;
+      if (target < 0) return;
+      setOtpDigits(prev => { const n = [...prev]; n[target] = ''; return n; });
+      otpRefs.current[target]?.focus();
+    }
+  };
+
+  /** Everything the profile needs, validated before a single SMS is spent. */
+  const validateDetails = (): string | null => {
+    if (!fullName.trim()) return 'Enter your full name.';
+    if (!completing && !toE164(phone)) return 'Enter a Kenyan mobile number, e.g. 0712 345 678.';
+    return null;
+  };
+
+  const writeProfile = async () => {
+    await auth.completeProfile({ name: fullName, email: email || null, role });
+    addToast('Welcome to keja-hunt', `Your account is ready — you are set up as a ${role}.`, 'success');
+    if (role === 'landlord') setActivePage('landlord_dashboard');
+    else if (role === 'caretaker') setActivePage('caretaker_dashboard');
+    else setActivePage('tenant_dashboard');
+  };
+
+  const handleSubmitDetails = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    const problem = validateDetails();
+    if (problem) { addToast('Check the form', problem, 'error'); return; }
+
+    // Local prototype: no verification to do.
     if (!backendLive) {
       login(role, { name: fullName, email, phone });
       addToast('Account Registered!', `Account created! Mode set to ${role.toUpperCase()}.`, 'success');
@@ -50,16 +118,44 @@ export const RegisterPage: React.FC = () => {
       return;
     }
 
+    // Already verified — only the profile is missing.
+    if (completing) {
+      setBusy(true);
+      try { await writeProfile(); }
+      catch (err) {
+        console.error('[keja-hunt] profile creation failed:', err);
+        addToast('Could not create your account', friendlyError(err), 'error');
+      } finally { setBusy(false); }
+      return;
+    }
+
     setBusy(true);
     try {
-      await auth.completeProfile({ name: fullName, email: email || null, role });
-      addToast('You are all set', `Account created as a ${role}.`, 'success');
-      if (role === 'landlord') setActivePage('landlord_dashboard');
-      else if (role === 'caretaker') setActivePage('caretaker_dashboard');
-      else setActivePage('tenant_dashboard');
+      await auth.sendOtp(phone, RECAPTCHA_CONTAINER_ID);
+      setOtpDigits(Array(OTP_LENGTH).fill(''));
+      setStep('otp');
+      addToast('Code sent', `We sent a ${OTP_LENGTH}-digit code to ${phone}.`, 'success');
     } catch (err) {
-      console.error('[keja-hunt] profile creation failed:', err);
-      addToast('Could not create your account', friendlyError(err), 'error');
+      console.error('[keja-hunt] OTP send failed:', err);
+      addToast('Could not send the code', friendlyError(err), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerifyAndCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      // Verifying and writing the profile happen together, so a verified
+      // number can never be left without an account attached to it.
+      await auth.confirmOtp(otpDigits.join(''));
+      await writeProfile();
+    } catch (err) {
+      console.error('[keja-hunt] registration failed:', err);
+      addToast('Could not finish signing up', friendlyError(err), 'error');
+      setOtpDigits(Array(OTP_LENGTH).fill(''));
+      otpRefs.current[0]?.focus();
     } finally {
       setBusy(false);
     }
@@ -73,16 +169,21 @@ export const RegisterPage: React.FC = () => {
             <ShieldCheck className="w-7 h-7" />
           </div>
           <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">
-            {completing ? 'Finish setting up' : 'Create Verified Account'}
+            {completing ? 'Finish setting up'
+              : step === 'otp' ? 'Verify your number'
+              : 'Create Verified Account'}
           </h2>
           <p className="text-xs text-slate-500">
             {completing
               ? 'You are signed in. Tell us who you are so we can set your account up.'
-              : 'Join 50,000+ happy tenants and landlords in Kenya'}
+              : step === 'otp'
+                ? `Enter the ${OTP_LENGTH}-digit code we sent to ${phone}.`
+                : 'Join 50,000+ happy tenants and landlords in Kenya'}
           </p>
         </div>
 
-        <form onSubmit={handleRegister} className="space-y-4">
+        {step === 'details' && (
+        <form onSubmit={handleSubmitDetails} className="space-y-4">
           <div>
             <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Select Role</label>
             <SelectDropdown
@@ -125,19 +226,22 @@ export const RegisterPage: React.FC = () => {
           <div>
             <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
               Email Address
-              {completing && <span className="font-normal text-slate-400"> (optional)</span>}
+              {backendLive && <span className="font-normal text-slate-400"> (optional)</span>}
             </label>
             <input
               type="email"
               /*
-               * Not required when completing a profile. Signing in by phone
-               * proves a number, not an email, and demanding one here left a
-               * phone-verified user unable to finish registering at all —
-               * the account exists, the form refuses to submit, and there is
-               * no way forward. Google sign-ins arrive with the field already
-               * filled from the provider.
+               * Optional wherever the phone number is the identity, which is
+               * every backend path — signing up and completing a profile
+               * alike. Requiring it once left a phone-verified user unable to
+               * register at all: the account existed, the form would not
+               * submit, and there was no way forward. Google sign-ins arrive
+               * with it already filled from the provider.
+               *
+               * The local prototype keeps it required; there is no verified
+               * number there, so the email is the only identity on offer.
                */
-              required={!completing}
+              required={!backendLive}
               placeholder="kevin.otieno@example.co.ke"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -169,11 +273,84 @@ export const RegisterPage: React.FC = () => {
 
           <button
             type="submit"
-            className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-lg transition-all"
+            disabled={busy}
+            className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-lg transition-all flex items-center justify-center gap-2"
           >
-            Create Account
+            {busy ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>{completing ? 'Creating…' : 'Sending code…'}</span>
+              </>
+            ) : (
+              <>
+                <span>{completing || !backendLive ? 'Create Account' : 'Send verification code'}</span>
+                {!completing && backendLive && <ArrowRight className="w-4 h-4" />}
+              </>
+            )}
           </button>
         </form>
+        )}
+
+        {/* Step two: the code, verified and turned into an account without
+            leaving this page. */}
+        {step === 'otp' && (
+          <form onSubmit={handleVerifyAndCreate} className="space-y-4">
+            <div>
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300" id="reg-otp-label">
+                Enter the {OTP_LENGTH}-digit SMS code
+              </label>
+
+              <div role="group" aria-labelledby="reg-otp-label" className="flex justify-center gap-2.5 mt-2">
+                {otpDigits.map((digit, index) => (
+                  <input
+                    key={index}
+                    ref={(el) => { otpRefs.current[index] = el; }}
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    data-font-size="keep"
+                    autoComplete={index === 0 ? 'one-time-code' : 'off'}
+                    value={digit}
+                    onChange={(e) => writeDigits(index, e.target.value)}
+                    onKeyDown={handleOtpKeyDown(index)}
+                    aria-label={`Digit ${index + 1} of ${OTP_LENGTH}`}
+                    className="w-11 h-12 text-center text-xl font-extrabold rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                  />
+                ))}
+              </div>
+
+              <p className="text-[10px] text-slate-400 font-bold text-center mt-2">
+                Signing up as <span className="text-emerald-600">{fullName || 'you'}</span> ({role}).{' '}
+                <button
+                  type="button"
+                  onClick={() => { auth.cancelOtp(); setStep('details'); }}
+                  className="text-emerald-600 underline"
+                >
+                  Change details
+                </button>
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              disabled={!isOtpComplete || busy}
+              className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-lg transition-all flex items-center justify-center gap-2"
+            >
+              {busy ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Creating your account…</span>
+                </>
+              ) : (
+                <span>Verify &amp; create account</span>
+              )}
+            </button>
+          </form>
+        )}
+
+        {/* Firebase mounts its invisible reCAPTCHA here. It must exist before
+            the first send and must not be torn down between attempts. */}
+        <div id={RECAPTCHA_CONTAINER_ID} />
 
         {/*
           * While completing a profile the visitor is already authenticated, so
