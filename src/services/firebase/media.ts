@@ -75,19 +75,65 @@ export async function uploadUnitImage(
  * so the 120-second limit can only be enforced here. A short but enormous file
  * is caught by the byte cap instead.
  */
+const DURATION_READ_TIMEOUT_MS = 15_000;
+
 export function readVideoDuration(file: File): Promise<number> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const video = document.createElement('video');
     video.preload = 'metadata';
+    video.muted = true;
+    // Some browsers will not decode media for an element that is not in the
+    // document, and simply never fire loadedmetadata. Attaching it off-screen
+    // is what makes the read happen at all; it is removed again in cleanup.
+    video.style.cssText = 'position:fixed;left:-9999px;width:1px;height:1px;opacity:0';
+    let settled = false;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      video.removeAttribute('src');
+      video.load();
+      video.remove();
+    };
+
+    const succeed = (seconds: number) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(seconds);
+    };
+    const fail = (message: string) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new MediaError(message));
+    };
+
+    /*
+     * Without this the promise can hang forever, and a hanging promise here is
+     * the worst possible failure: the caller awaits it, so the upload never
+     * starts, no error is thrown, no message is shown, and the dialog just sits
+     * there looking like nothing happened. A refusal the user can read beats
+     * silence, even when the cause is the browser rather than the file.
+     */
+    const timer = setTimeout(
+      () => fail('That video could not be read in time. Try a smaller MP4.'),
+      DURATION_READ_TIMEOUT_MS
+    );
+
     video.onloadedmetadata = () => {
-      URL.revokeObjectURL(url);
-      resolve(Math.round(video.duration));
+      const seconds = Math.round(video.duration);
+      // A stream with no seekable duration reports Infinity or NaN.
+      if (!Number.isFinite(seconds) || seconds <= 0) {
+        fail('That video has no readable length. Try re-exporting it as an MP4.');
+        return;
+      }
+      succeed(seconds);
     };
-    video.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new MediaError('That video could not be read. Try an MP4.'));
-    };
+    video.onerror = () => fail('That video could not be read. Try an MP4.');
+
+    document.body.appendChild(video);
     video.src = url;
   });
 }
