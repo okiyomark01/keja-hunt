@@ -1041,15 +1041,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   /** Drives the empty-state copy: never searched vs searched but nothing new. */
   const hasSearchHistory = searchedHouseTypes.length > 0;
 
-  // Open a shared link (`?property=<id>`) straight onto that unit. Runs once on
-  // mount; an id that no longer exists is ignored so the home page still loads.
+  /**
+   * Open a shared link (`?property=<id>`) straight onto that unit.
+   *
+   * Checked against the live catalogue rather than the mock one: with a
+   * backend the listings come from Firestore and none of their ids appear in
+   * the seeded array, so validating against it rejected every real shared
+   * link. The catalogue arrives asynchronously, so this waits for it, and the
+   * ref makes sure it only ever navigates once — otherwise a later snapshot
+   * would yank someone back to the shared unit mid-browse.
+   */
+  const sharedLinkHandled = React.useRef(false);
   useEffect(() => {
+    if (sharedLinkHandled.current) return;
     const sharedId = new URLSearchParams(window.location.search).get(PROPERTY_PARAM);
-    if (!sharedId) return;
-    if (!PROPERTIES.some(p => p.id === sharedId)) return;
+    if (!sharedId) { sharedLinkHandled.current = true; return; }
+    if (!properties.length) return; // still loading; try again on the next snapshot
+    sharedLinkHandled.current = true;
+    if (!properties.some(p => p.id === sharedId)) return;
     setSelectedPropertyId(sharedId);
     setActivePage('property_details');
-  }, []);
+  }, [properties]);
+
+  /**
+   * Signing out returns to the landing page.
+   *
+   * Driven by the session going away rather than by `logout()`, because the
+   * navbar and the not-registered screen call auth.signOut() directly and
+   * would otherwise leave someone sitting on a landlord dashboard they are no
+   * longer signed in to.
+   *
+   * Only a real transition counts. Firing on the initial 'signed-out' would
+   * navigate every first-time visitor home, which would undo the shared link
+   * handled just above.
+   */
+  const wasSignedIn = React.useRef(false);
+  useEffect(() => {
+    if (!backendLive) return;
+    const signedInNow = auth.status === 'ready' || auth.status === 'incomplete';
+    if (wasSignedIn.current && auth.status === 'signed-out') {
+      setActivePage('home');
+      setSelectedPropertyId(null);
+    }
+    wasSignedIn.current = signedInNow;
+  }, [backendLive, auth.status]);
 
   const resetFilters = () => {
     setFilterState(initialFilterState);
@@ -1232,6 +1267,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // The inbox is account data too — the next visitor must not read it.
     setConversations(seedConversations());
     setActiveConversationIdState(null);
+    // Whoever is at the keyboard is a visitor now, and a visitor belongs on
+    // the landing page rather than on the dashboard they just left.
+    setActivePage('home');
     addToast('Signed Out', 'You have been logged out of your account.', 'info');
   };
 
