@@ -4,7 +4,7 @@ import type { UserDoc } from '../types/backend';
 import { isFirebaseConfigured, getAuthOrThrow } from '../services/firebase/app';
 import {
   watchAuthState, sendOtp as fbSendOtp, confirmOtp as fbConfirmOtp,
-  signInWithGoogle as fbGoogle, signOutUser, formatE164ForDisplay,
+  signOutUser, formatE164ForDisplay,
   type ConfirmationResult, type FirebaseUser,
 } from '../services/firebase/auth';
 import { watchUser, createUser, updateUser, type ProfileDraft, type EditableProfile } from '../services/firebase/users';
@@ -56,7 +56,6 @@ interface AuthContextValue {
   awaitingOtp: boolean;
   cancelOtp: () => void;
 
-  signInWithGoogle: () => Promise<void>;
   completeProfile: (draft: ProfileDraft) => Promise<void>;
   updateProfile: (patch: EditableProfile) => Promise<void>;
   setAvatar: (file: File | null) => Promise<void>;
@@ -144,9 +143,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAwaitingOtp(false);
     },
 
-    signInWithGoogle: async () => {
-      await fbGoogle();
-    },
 
     completeProfile: async (draft) => {
       /*

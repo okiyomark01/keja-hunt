@@ -1,5 +1,5 @@
 import React from 'react';
-import { KeyRound, Smartphone, Mail, CheckCircle2 } from 'lucide-react';
+import { KeyRound, Smartphone, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { formatE164ForDisplay } from '../../services/firebase/auth';
@@ -21,7 +21,6 @@ export const SignInMethodsCard: React.FC = () => {
 
   const phone = auth.fbUser?.phoneNumber;
   const providers = auth.fbUser?.providerData.map(p => p.providerId) ?? [];
-  const hasGoogle = providers.includes('google.com');
   const hasPhone = providers.includes('phone') || Boolean(phone);
 
   return (
@@ -33,7 +32,7 @@ export const SignInMethodsCard: React.FC = () => {
         <div>
           <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">How you sign in</h3>
           <p className="text-[11px] text-slate-500">
-            keja-hunt has no password. You sign in with a verified number or your Google account.
+            keja-hunt has no password. You sign in with a verified Kenyan phone number.
           </p>
         </div>
       </div>
@@ -50,21 +49,10 @@ export const SignInMethodsCard: React.FC = () => {
           {hasPhone && <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" aria-label="Linked" />}
         </li>
 
-        <li className="flex items-center gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60">
-          <Mail className="w-4 h-4 text-slate-400 shrink-0" />
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold text-slate-800 dark:text-slate-200">Google</p>
-            <p className="text-[11px] text-slate-500 truncate">
-              {hasGoogle ? (currentUser.email || auth.fbUser?.email || 'Linked') : 'Not linked'}
-            </p>
-          </div>
-          {hasGoogle && <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" aria-label="Linked" />}
-        </li>
       </ul>
 
       <p className="text-[10px] text-slate-400 leading-relaxed">
-        Signing in with a method that is not linked yet creates a separate account. To use both on
-        one account, contact support — linking them here is not available yet.
+        Your number is your account. To change it, contact support.
       </p>
     </div>
   );

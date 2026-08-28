@@ -1,18 +1,18 @@
 /**
- * Sign-in. Two routes in, both landing on the same Firebase user:
+ * Sign-in. One route in: a verified Kenyan phone number.
  *
- *   phone  — the flow the UI already models, now with a real SMS instead of
- *            the hardcoded '1234'. Requires the Blaze plan.
- *   Google — free, instant, and the fallback when SMS quota is exhausted.
+ * Phone is the identity this product is built on — it is how tenants,
+ * landlords and caretakers already identify each other, and it is what a
+ * listing shows. Google sign-in was offered alongside it for a while and has
+ * been removed: a second identity that carries no phone number left accounts
+ * that could not be contacted about the very houses they were enquiring on.
  *
- * Neither returns a name or a role, so a first-time user always continues to
- * profile completion. See AuthContext's 'incomplete' status.
+ * Verifying a number returns no name and no role, so a first-time caller
+ * always continues to profile completion. See AuthContext's 'incomplete'.
  */
 import {
   RecaptchaVerifier,
   signInWithPhoneNumber,
-  signInWithPopup,
-  GoogleAuthProvider,
   signOut as fbSignOut,
   onAuthStateChanged,
   type ConfirmationResult,
@@ -128,15 +128,6 @@ export async function sendOtp(rawPhone: string, recaptchaContainerId: string): P
 
 export async function confirmOtp(confirmation: ConfirmationResult, code: string): Promise<FirebaseUser> {
   const credential = await confirmation.confirm(code.trim());
-  return credential.user;
-}
-
-export async function signInWithGoogle(): Promise<FirebaseUser> {
-  const provider = new GoogleAuthProvider();
-  // Always ask which account, rather than silently reusing the one Chrome
-  // happens to be signed into — shared devices are the norm here.
-  provider.setCustomParameters({ prompt: 'select_account' });
-  const credential = await signInWithPopup(getAuthOrThrow(), provider);
   return credential.user;
 }
 

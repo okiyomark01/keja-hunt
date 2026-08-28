@@ -10,7 +10,7 @@ import { friendlyError, isPermissionDenied } from '../src/services/firebase/erro
 describe('friendlyError', () => {
   it('explains a provider that is not switched on, rather than showing the code', () => {
     const msg = friendlyError({ code: 'auth/operation-not-allowed' });
-    expect(msg).toMatch(/not enabled for this project/i);
+    expect(msg).toMatch(/not enabled/i);
     expect(msg).not.toMatch(/auth\//);
   });
 
@@ -25,7 +25,7 @@ describe('friendlyError', () => {
 
   it('still reports a genuinely disabled provider for the same code', () => {
     expect(friendlyError({ code: 'auth/operation-not-allowed', message: 'CONFIGURATION_NOT_FOUND' }))
-      .toMatch(/not enabled for this project/i);
+      .toMatch(/Phone sign-in is not enabled/i);
   });
 
   it('explains a failed security check rather than showing the raw code', () => {
@@ -40,8 +40,10 @@ describe('friendlyError', () => {
     expect(friendlyError({ code: 'auth/invalid-phone-number' })).toMatch(/0712 345 678/);
   });
 
-  it('suggests Google when SMS quota is exhausted', () => {
-    expect(friendlyError({ code: 'auth/quota-exceeded' })).toMatch(/Google/);
+  it('tells the user to wait when SMS quota is exhausted, not to use a method that no longer exists', () => {
+    const msg = friendlyError({ code: 'auth/quota-exceeded' });
+    expect(msg).toMatch(/try again/i);
+    expect(msg).not.toMatch(/Google/i);
   });
 
   it('handles a bare Firestore code with no service prefix', () => {
