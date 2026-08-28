@@ -94,6 +94,18 @@ export function resetRecaptcha(): void {
   } catch {
     // Already torn down with the DOM node. Nothing to recover.
   }
+
+  /*
+   * clear() releases Firebase's handle but leaves grecaptcha's own markup in
+   * the container, and grecaptcha refuses to render twice into the same
+   * element: "reCAPTCHA has already been rendered in this element". So the
+   * first failure would make every retry fail for a different and more
+   * confusing reason than the original. Emptying the node is what actually
+   * makes a retry possible.
+   */
+  const node = verifierContainerId ? document.getElementById(verifierContainerId) : null;
+  if (node) node.innerHTML = '';
+
   verifier = null;
   verifierContainerId = null;
   verifierElement = null;
