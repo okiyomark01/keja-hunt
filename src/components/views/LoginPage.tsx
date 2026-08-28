@@ -107,6 +107,9 @@ export const LoginPage: React.FC = () => {
 
     setBusy(true);
     try {
+      // Marks this attempt as a sign-in, so verifying a number we have never
+      // seen produces "not registered" rather than a registration form.
+      auth.setIntent('login');
       await auth.sendOtp(phone, RECAPTCHA_CONTAINER_ID);
       setOtpDigits(Array(OTP_LENGTH).fill(''));
       setStep('otp');
@@ -122,6 +125,7 @@ export const LoginPage: React.FC = () => {
   const handleGoogle = async () => {
     setBusy(true);
     try {
+      auth.setIntent('login');
       await auth.signInWithGoogle();
       // Nothing is routed here. The auth listener decides between profile
       // completion and the dashboard, and doing it here too would fight it.

@@ -26,8 +26,22 @@ import { uploadAvatar } from '../services/firebase/media';
  */
 export type AuthStatus = 'loading' | 'signed-out' | 'incomplete' | 'ready';
 
+/**
+ * Which door someone came through.
+ *
+ * Firebase phone auth has no notion of sign-in versus sign-up: verifying a
+ * number that has never been seen simply creates it. Left alone that turns the
+ * login screen into a registration form without warning, which is not what
+ * "log in" means to anybody. Recording the intent lets the app say "that
+ * number is not registered" instead of quietly signing someone up.
+ */
+export type AuthIntent = 'login' | 'register' | null;
+
 interface AuthContextValue {
   status: AuthStatus;
+  /** Which screen started the current attempt. */
+  intent: AuthIntent;
+  setIntent: (intent: AuthIntent) => void;
   fbUser: FirebaseUser | null;
   profile: UserDoc | null;
   role: UserRole;
@@ -56,6 +70,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
   const [profile, setProfile] = useState<UserDoc | null>(null);
   const [awaitingOtp, setAwaitingOtp] = useState(false);
+  const [intent, setIntent] = useState<AuthIntent>(null);
 
   // Held between the two steps of the login screen rather than in state: it is
   // not rendered, and putting it in state would re-render the OTP boxes on
@@ -97,6 +112,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const value = useMemo<AuthContextValue>(() => ({
     status,
+    intent,
+    setIntent,
     fbUser,
     profile,
     // Defaults to tenant so the many components reading `role` never receive
@@ -160,7 +177,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     signOut: async () => {
       await signOutUser();
     },
-  }), [status, fbUser, profile, awaitingOtp]);
+  }), [status, fbUser, profile, awaitingOtp, intent]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

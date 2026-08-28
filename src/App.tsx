@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { NotRegisteredPage } from './components/views/NotRegisteredPage';
 import { AuthGate } from './components/common/AuthGate';
 import { SuspensionBanner } from './components/common/SuspensionBanner';
 import { Navbar } from './components/common/Navbar';
@@ -33,7 +34,7 @@ import { ErrorPage } from './components/views/ErrorPage';
 
 const AppContent: React.FC = () => {
   const { activePage, selectedPropertyId, isLoggedIn } = useApp();
-  const { status } = useAuth();
+  const { status, intent } = useAuth();
 
   // There is no router, so nothing resets the scroll position when the view
   // swaps — clicking "Contact" from a card halfway down the page landed you
@@ -47,11 +48,21 @@ const AppContent: React.FC = () => {
   }, [activePage, selectedPropertyId]);
 
   const renderView = () => {
-    // Authenticated but with no profile document yet: phone sign-in returns no
-    // name and Google returns no role, so the account is not usable until this
-    // is filled in. It takes over the view rather than sitting behind a nav
-    // link, because every other page would be acting for a half-made account.
-    if (status === 'incomplete') return <RegisterPage />;
+    /*
+     * Authenticated with no profile document. What to show depends on which
+     * door they came through:
+     *
+     *   from the login screen — they expected to sign in to an account that
+     *     exists, so say plainly that it does not, and let them choose. Being
+     *     dropped into a registration form here reads as login being broken.
+     *   from the register screen — they came to sign up, so continue.
+     *
+     * Either way it takes over the view: every other page would be acting on
+     * behalf of a half-made account.
+     */
+    if (status === 'incomplete') {
+      return intent === 'login' ? <NotRegisteredPage /> : <RegisterPage />;
+    }
 
     switch (activePage) {
       case 'home':

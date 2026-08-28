@@ -53,6 +53,23 @@ export async function createUser(fbUser: FirebaseUser, draft: ProfileDraft): Pro
   if (draft.role === 'admin') {
     throw new Error('Admin accounts are assigned in the Firebase console, not at registration.');
   }
+
+  /*
+   * Never overwrite a profile that already exists.
+   *
+   * This is a plain setDoc, so running it against an existing account would
+   * reset the role, clear the verified flag and reset createdAt — someone
+   * re-registering with their own number could demote themselves. The rules
+   * would refuse the write anyway, but a permission error is a poor way to
+   * learn you already have an account.
+   */
+  if (await getUser(fbUser.uid)) {
+    throw Object.assign(
+      new Error('That number already has an account. Signing you in instead.'),
+      { code: 'keja/already-registered' }
+    );
+  }
+
   await setDoc(userRef(fbUser.uid), {
     uid: fbUser.uid,
     name: draft.name.trim(),

@@ -104,6 +104,10 @@ export const RegisterPage: React.FC = () => {
   const handleSubmitDetails = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    // Marks this attempt as a sign-up, so an unknown number continues here
+    // rather than being told it is not registered.
+    if (backendLive) auth.setIntent('register');
+
     const problem = validateDetails();
     if (problem) { addToast('Check the form', problem, 'error'); return; }
 
@@ -152,6 +156,19 @@ export const RegisterPage: React.FC = () => {
       await auth.confirmOtp(otpDigits.join(''));
       await writeProfile();
     } catch (err) {
+      /*
+       * Signing up with a number that already has an account is not an error
+       * worth stopping for — the person is who they say they are, they have
+       * just come through the wrong door. Sign them in rather than making them
+       * start again on the other screen.
+       */
+      if ((err as { code?: string })?.code === 'keja/already-registered') {
+        addToast('Welcome back', 'That number already has an account, so we signed you in.', 'success');
+        auth.setIntent('login');
+        setBusy(false);
+        return;
+      }
+
       console.error('[keja-hunt] registration failed:', err);
       addToast('Could not finish signing up', friendlyError(err), 'error');
       setOtpDigits(Array(OTP_LENGTH).fill(''));
