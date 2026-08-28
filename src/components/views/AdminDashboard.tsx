@@ -7,6 +7,8 @@ import { BackBar } from '../common/BackBar';
 import { SiteCmsEditor } from '../admin/SiteCmsEditor';
 import { LocationsManager } from '../admin/LocationsManager';
 import { HouseTypesManager } from '../admin/HouseTypesManager';
+import { UsersManager } from '../admin/UsersManager';
+import { ReviewQueue } from '../admin/ReviewQueue';
 import {
   HOT_FEE_KSH, HOT_DURATION_DAYS, isHotActive, hotExpiryLabel
 } from '../../utils/hotListing';
@@ -427,24 +429,9 @@ export const AdminDashboard: React.FC = () => {
 
             {/* TAB 4: USERS DIRECTORY */}
             {activeTab === 'users' && (
-              <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 text-xs">
-                <h3 className="text-sm font-bold text-white">Platform User Directory</h3>
-                <div className="space-y-3">
-                  <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between">
-                    <div>
-                      <div className="font-bold text-white">Samuel Kariuki (Landlord)</div>
-                      <div className="text-[10px] text-emerald-400">3 Properties • KRA Verified</div>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-bold">Verified</span>
-                  </div>
-                  <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between">
-                    <div>
-                      <div className="font-bold text-white">Juma Omondi (Caretaker)</div>
-                      <div className="text-[10px] text-amber-400">Kilimani & Westlands • Rating 4.9/5</div>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-400 text-[10px] font-bold">On-Site</span>
-                  </div>
-                </div>
+              <div className="space-y-6">
+                <UsersManager />
+                <ReviewQueue />
               </div>
             )}
 

@@ -9,6 +9,7 @@ import { EditBuildingModal } from '../common/EditBuildingModal';
 import { AddBuildingModal } from '../common/AddBuildingModal';
 import { EditListingCardModal } from '../common/EditListingCardModal';
 import { SelectDropdown } from '../common/SelectDropdown';
+import { BuildingTeamPanel } from '../common/BuildingTeamPanel';
 import { PortalSidebar, PortalSidebarTrigger } from '../common/PortalSidebar';
 import {
   Building2, Banknote, Users, TrendingUp, CheckCircle2, Clock, PlusCircle,
@@ -21,7 +22,7 @@ import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from 'recha
 type LandlordTab = 'buildingView' | 'overview' | 'portfolio' | 'caretakers' | 'tenants';
 
 export const LandlordDashboard: React.FC = () => {
-  const { setActivePage, addToast, properties, currentUser, unitsMap, saveUnit } = useApp();
+  const { setActivePage, addToast, properties, currentUser, unitsMap, saveUnit, backendLive } = useApp();
 
   const [activeTab, setActiveTab] = useState<LandlordTab>('buildingView');
   const [selectedPropertyId, setSelectedPropertyId] = useState<string>('prop-1');
@@ -907,6 +908,20 @@ export const LandlordDashboard: React.FC = () => {
             {/* TAB 4: CARETAKERS */}
             {activeTab === 'caretakers' && (
               <div className="space-y-4">
+                {/* Real assignment and the audit trail for the selected block.
+                    The mock roster below is kept for the local prototype, where
+                    there are no accounts to assign. */}
+                {backendLive && selectedProperty && (
+                  <BuildingTeamPanel property={selectedProperty} />
+                )}
+                {backendLive && !selectedProperty && (
+                  <p className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+                    Pick a building first — caretakers are assigned per building, not to your whole portfolio.
+                  </p>
+                )}
+
+                {!backendLive && (
+                  <>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">Assigned On-Site Caretakers</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {CARETAKERS.map((ct) => (
@@ -928,6 +943,8 @@ export const LandlordDashboard: React.FC = () => {
                     </div>
                   ))}
                 </div>
+                  </>
+                )}
               </div>
             )}
 

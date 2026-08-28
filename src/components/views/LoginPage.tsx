@@ -95,6 +95,16 @@ export const LoginPage: React.FC = () => {
       return;
     }
 
+    // No Firebase project configured: there is nothing to send an SMS with, so
+    // the step advances and any code is accepted. Without this guard the local
+    // prototype cannot be signed into at all, because getAuthOrThrow throws.
+    if (!backendLive) {
+      setOtpDigits(Array(OTP_LENGTH).fill(''));
+      setStep('otp');
+      addToast('Demo mode', 'No SMS gateway is configured — enter any 6 digits to continue.', 'info');
+      return;
+    }
+
     setBusy(true);
     try {
       await auth.sendOtp(phone, RECAPTCHA_CONTAINER_ID);
