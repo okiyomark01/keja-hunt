@@ -1,6 +1,9 @@
 import React, { useEffect } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { AppProvider, useApp } from './context/AppContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthGate } from './components/common/AuthGate';
+import { SuspensionBanner } from './components/common/SuspensionBanner';
 import { Navbar } from './components/common/Navbar';
 import { Footer } from './components/common/Footer';
 import { MobileTabBar } from './components/common/MobileTabBar';
@@ -30,6 +33,7 @@ import { ErrorPage } from './components/views/ErrorPage';
 
 const AppContent: React.FC = () => {
   const { activePage, selectedPropertyId, isLoggedIn } = useApp();
+  const { status } = useAuth();
 
   // There is no router, so nothing resets the scroll position when the view
   // swaps — clicking "Contact" from a card halfway down the page landed you
@@ -43,6 +47,12 @@ const AppContent: React.FC = () => {
   }, [activePage, selectedPropertyId]);
 
   const renderView = () => {
+    // Authenticated but with no profile document yet: phone sign-in returns no
+    // name and Google returns no role, so the account is not usable until this
+    // is filled in. It takes over the view rather than sitting behind a nav
+    // link, because every other page would be acting for a half-made account.
+    if (status === 'incomplete') return <RegisterPage />;
+
     switch (activePage) {
       case 'home':
       case 'landing':
@@ -108,6 +118,7 @@ const AppContent: React.FC = () => {
         }`}
       >
         <Navbar />
+        <SuspensionBanner />
         <main className="flex-1 flex flex-col">
           {renderView()}
         </main>
@@ -123,9 +134,17 @@ const AppContent: React.FC = () => {
 export default function App() {
   return (
     <ThemeProvider>
-      <AppProvider>
-        <AppContent />
-      </AppProvider>
+      <AuthProvider>
+        {/* Firebase resolves auth asynchronously on every load, so there is a
+            moment where nobody knows who is signed in. Without this gate the
+            app renders the logged-out view first and then swaps, which reads
+            as being signed out and then signed back in on every refresh. */}
+        <AuthGate>
+          <AppProvider>
+            <AppContent />
+          </AppProvider>
+        </AuthGate>
+      </AuthProvider>
     </ThemeProvider>
   );
 }

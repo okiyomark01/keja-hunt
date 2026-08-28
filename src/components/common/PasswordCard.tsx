@@ -13,8 +13,46 @@ const FIELD_CLASS =
  * through the phone and its SMS code — this is the account's own password,
  * kept for the day the app asks for it.
  */
+const LOCAL_PASSWORD_KEY = 'keja-hunt_password';
+
+const toHex = (buffer: ArrayBuffer): string =>
+  Array.from(new Uint8Array(buffer)).map(b => b.toString(16).padStart(2, '0')).join('');
+
+/** Demo-grade only: one SHA-256 pass, no slow KDF. Local prototype mode only. */
+const hashPassword = async (password: string, salt: string): Promise<string> => {
+  const bytes = new TextEncoder().encode(`${salt}:${password}`);
+  return toHex(await crypto.subtle.digest('SHA-256', bytes));
+};
+
+const readRecord = (): { salt: string; hash: string } | null => {
+  try {
+    const raw = localStorage.getItem(LOCAL_PASSWORD_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { salt?: string; hash?: string };
+    return parsed?.salt && parsed?.hash ? { salt: parsed.salt, hash: parsed.hash } : null;
+  } catch {
+    return null;
+  }
+};
+
 export const PasswordCard: React.FC = () => {
-  const { hasPassword, setPassword, verifyPassword, addToast } = useApp();
+  // Local-prototype only: ProfilePage renders this solely when there is no
+  // backend. With Firebase there is no password, and SignInMethodsCard takes
+  // its place. The demo-grade browser hashing lives here rather than in
+  // AppContext so it cannot be mistaken for the real auth path.
+  const { addToast } = useApp();
+  const [record, setRecord] = useState<{ salt: string; hash: string } | null>(readRecord);
+  const hasPassword = record !== null;
+
+  const setPassword = async (password: string) => {
+    const salt = toHex(crypto.getRandomValues(new Uint8Array(16)).buffer);
+    const next = { salt, hash: await hashPassword(password, salt) };
+    try { localStorage.setItem(LOCAL_PASSWORD_KEY, JSON.stringify(next)); } catch { /* quota */ }
+    setRecord(next);
+  };
+
+  const verifyPassword = async (password: string) =>
+    record ? (await hashPassword(password, record.salt)) === record.hash : false;
 
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');

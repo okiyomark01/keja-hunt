@@ -1,25 +1,68 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
+import { friendlyError } from '../../services/firebase/errors';
 import { SelectDropdown } from '../common/SelectDropdown';
 import { UserRole } from '../../types';
-import { ShieldCheck, User, Phone, Mail, ArrowRight } from 'lucide-react';
+import { ShieldCheck, User, Phone, Mail, ArrowRight, Loader2 } from 'lucide-react';
 
+/**
+ * Two jobs, depending on whether there is a backend.
+ *
+ * With Firebase this is **profile completion**, not registration: the person is
+ * already authenticated, but phone sign-in returns no name and Google returns
+ * no role, so the account cannot be used until this is filled in. App renders
+ * it automatically whenever the session is 'incomplete', which is why there is
+ * no longer a separate "register" link to reach it by.
+ *
+ * Without Firebase it is the original local registration form.
+ */
 export const RegisterPage: React.FC = () => {
-  const { setUserRole, setActivePage, addToast, login } = useApp();
+  const { setActivePage, addToast, backendLive, login } = useApp();
+  const auth = useAuth();
   const [role, setRole] = useState<UserRole>('tenant');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  const handleRegister = (e: React.FormEvent) => {
+  const completing = backendLive && auth.status === 'incomplete';
+
+  // Google hands over a name and email; the phone route hands over a number.
+  // Pre-filling means most people only choose a role and continue.
+  useEffect(() => {
+    if (!auth.fbUser) return;
+    setFullName(prev => prev || auth.fbUser?.displayName || '');
+    setEmail(prev => prev || auth.fbUser?.email || '');
+    setPhone(prev => prev || auth.fbUser?.phoneNumber || '');
+  }, [auth.fbUser]);
+
+  const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    login(role, { name: fullName, email, phone });
-    addToast('Account Registered!', `Account created! Mode set to ${role.toUpperCase()}.`, 'success');
 
-    if (role === 'tenant') setActivePage('tenant_dashboard');
-    else if (role === 'landlord') setActivePage('landlord_dashboard');
-    else if (role === 'caretaker') setActivePage('caretaker_dashboard');
-    else setActivePage('admin_dashboard');
+    if (!backendLive) {
+      login(role, { name: fullName, email, phone });
+      addToast('Account Registered!', `Account created! Mode set to ${role.toUpperCase()}.`, 'success');
+      if (role === 'tenant') setActivePage('tenant_dashboard');
+      else if (role === 'landlord') setActivePage('landlord_dashboard');
+      else if (role === 'caretaker') setActivePage('caretaker_dashboard');
+      else setActivePage('admin_dashboard');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await auth.completeProfile({ name: fullName, email: email || null, role });
+      addToast('You are all set', `Account created as a ${role}.`, 'success');
+      if (role === 'landlord') setActivePage('landlord_dashboard');
+      else if (role === 'caretaker') setActivePage('caretaker_dashboard');
+      else setActivePage('tenant_dashboard');
+    } catch (err) {
+      console.error('[keja-hunt] profile creation failed:', err);
+      addToast('Could not create your account', friendlyError(err), 'error');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -29,8 +72,14 @@ export const RegisterPage: React.FC = () => {
           <div className="w-12 h-12 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center mx-auto shadow-lg">
             <ShieldCheck className="w-7 h-7" />
           </div>
-          <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">Create Verified Account</h2>
-          <p className="text-xs text-slate-500">Join 50,000+ happy tenants and landlords in Kenya</p>
+          <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">
+            {completing ? 'Finish setting up' : 'Create Verified Account'}
+          </h2>
+          <p className="text-xs text-slate-500">
+            {completing
+              ? 'You are signed in. Tell us who you are so we can set your account up.'
+              : 'Join 50,000+ happy tenants and landlords in Kenya'}
+          </p>
         </div>
 
         <form onSubmit={handleRegister} className="space-y-4">
@@ -48,6 +97,17 @@ export const RegisterPage: React.FC = () => {
               ariaLabel="Account type"
               className="mt-1"
             />
+            {role === 'caretaker' && (
+              <p className="text-[10px] text-slate-500 mt-1.5 leading-relaxed">
+                A caretaker manages buildings they are assigned to. Your landlord can add you to
+                theirs, or you can add a building yourself and enter their details.
+              </p>
+            )}
+            {role === 'landlord' && (
+              <p className="text-[10px] text-slate-500 mt-1.5 leading-relaxed">
+                You will be able to add buildings and assign caretakers to manage them.
+              </p>
+            )}
           </div>
 
           <div>
@@ -78,12 +138,22 @@ export const RegisterPage: React.FC = () => {
             <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Phone Number</label>
             <input
               type="tel"
-              required
+              // Not required when completing a Google sign-in: that route has no
+              // number, and demanding one here would block an account the
+              // person has already proved they own.
+              required={!backendLive}
               placeholder="0712 345 678"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              className="w-full mt-1 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+              // A verified number is the identity the account was created with.
+              // Letting it be retyped here would put an unverified number on a
+              // verified account.
+              readOnly={Boolean(auth.fbUser?.phoneNumber)}
+              className="w-full mt-1 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs read-only:opacity-70 read-only:cursor-not-allowed"
             />
+            {auth.fbUser?.phoneNumber && (
+              <p className="text-[10px] text-emerald-600 font-bold mt-1">Verified by SMS</p>
+            )}
           </div>
 
           <button

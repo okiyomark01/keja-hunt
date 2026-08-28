@@ -1,6 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { Camera, X, Loader2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
+import { friendlyError } from '../../services/firebase/errors';
 import { ProfilePhoto } from './ProfilePhoto';
 
 /** Anything larger is a camera original, and never needed for a 96px avatar. */
@@ -60,8 +62,19 @@ const toSquareDataUrl = (file: File): Promise<string> =>
  * the control stays exactly the size of the photo and the profile header keeps
  * its layout.
  */
+/**
+ * A data URL back to a file, so the already-cropped square is what gets
+ * uploaded rather than the original camera photo. A phone picture is commonly
+ * 4 MB; the square is a fraction of that, which matters on mobile data.
+ */
+const dataUrlToFile = async (dataUrl: string, name: string): Promise<File> => {
+  const blob = await (await fetch(dataUrl)).blob();
+  return new File([blob], name, { type: blob.type || 'image/jpeg' });
+};
+
 export const ProfilePhotoPicker: React.FC = () => {
-  const { profileImage, setProfileImage, addToast } = useApp();
+  const { profileImage, setProfileImage, addToast, backendLive } = useApp();
+  const auth = useAuth();
   const inputRef = useRef<HTMLInputElement>(null);
   const [isWorking, setIsWorking] = useState(false);
 
@@ -83,14 +96,24 @@ export const ProfilePhotoPicker: React.FC = () => {
 
     setIsWorking(true);
     try {
-      setProfileImage(await toSquareDataUrl(file));
+      const square = await toSquareDataUrl(file);
+
+      if (backendLive) {
+        // Uploaded to Cloud Storage, so the photo is a real URL other people
+        // can see. As a data URL in localStorage it was visible to nobody but
+        // this browser, and counted against a quota it regularly blew.
+        await auth.setAvatar(await dataUrlToFile(square, `avatar-${Date.now()}.jpg`));
+      } else {
+        setProfileImage(square);
+      }
+
       addToast('Photo Updated', 'Your new profile photo is showing across keja-hunt.', 'success');
     } catch (e) {
       addToast(
         'Photo Not Saved',
-        e instanceof Error && e.message.startsWith('That')
+        e instanceof Error && (e.message.startsWith('That') || e.message.includes('MB'))
           ? e.message
-          : 'That photo could not be saved. Try a smaller image.',
+          : friendlyError(e, 'That photo could not be saved. Try a smaller image.'),
         'error'
       );
     } finally {
@@ -98,12 +121,13 @@ export const ProfilePhotoPicker: React.FC = () => {
     }
   };
 
-  const handleRemove = () => {
+  const handleRemove = async () => {
     try {
-      setProfileImage(null);
+      if (backendLive) await auth.setAvatar(null);
+      else setProfileImage(null);
       addToast('Photo Removed', 'You are back to the default profile photo.', 'info');
-    } catch {
-      addToast('Photo Not Removed', 'That change could not be saved.', 'error');
+    } catch (e) {
+      addToast('Photo Not Removed', friendlyError(e, 'That change could not be saved.'), 'error');
     }
   };
 

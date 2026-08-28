@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { ProfilePhotoPicker } from '../common/ProfilePhotoPicker';
+import { SignInMethodsCard } from '../common/SignInMethodsCard';
 import { PasswordCard } from '../common/PasswordCard';
 import { BackBar } from '../common/BackBar';
 import { ShieldCheck, CheckCircle2, Edit3, X, Check } from 'lucide-react';
 
 export const ProfilePage: React.FC = () => {
-  const { userRole, addToast, currentUser, updateAccount } = useApp();
+  const { userRole, addToast, currentUser, updateAccount, backendLive } = useApp();
 
   // Draft state, so an abandoned edit leaves the account untouched.
   const [isEditing, setIsEditing] = useState(false);
@@ -149,7 +150,10 @@ export const ProfilePage: React.FC = () => {
           </div>
         </div>
 
-        <PasswordCard />
+        {/* With a backend there is no password; the card lists linked sign-in
+            methods instead. The local-mode prototype keeps the old one. */}
+        <SignInMethodsCard />
+        {!backendLive && <PasswordCard />}
 
       </div>
     </div>

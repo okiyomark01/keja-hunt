@@ -9,6 +9,11 @@ import { PROPERTY_PARAM } from '../utils/share';
 import {
   HOT_FEE_KSH, HOT_DURATION_DAYS, isHotActive, nextHotExpiry, hotExpiryLabel
 } from '../utils/hotListing';
+import { useAuth } from './AuthContext';
+import { friendlyError } from '../services/firebase/errors';
+import { isFirebaseConfigured } from '../services/firebase/app';
+import { watchPublicBuildings, listManagedBuildings } from '../services/firebase/properties';
+import { watchUnits } from '../services/firebase/units';
 
 const initialFilterState: FilterState = {
   searchQuery: '',
@@ -62,10 +67,15 @@ interface AppContextType {
   profileImage: string | null;
   /** Pass null to go back to the default silhouette. Throws if storage is full. */
   setProfileImage: (image: string | null) => void;
-  /** False until a password has been set, which is what the form asks for. */
-  hasPassword: boolean;
-  setPassword: (password: string) => Promise<void>;
-  verifyPassword: (password: string) => Promise<boolean>;
+  /**
+   * True when the app is talking to Firebase rather than running on local
+   * state. Screens that offer a server-only action — assigning a caretaker,
+   * suspending an account — check this so they can explain their absence
+   * instead of silently doing nothing.
+   */
+  backendLive: boolean;
+  /** The signed-in uid, or null. Needed to attribute writes and audit entries. */
+  currentUid: string | null;
   siteReviews: SiteReview[];
   hasReviewedSite: boolean;
   addSiteReview: (rating: number, listingAccuracy: ListingAccuracy, comment: string) => boolean;
@@ -343,8 +353,6 @@ function stripMedia(
 
 const ACCOUNT_KEY = 'keja-hunt_account';
 const PROFILE_IMAGE_KEY = 'keja-hunt_profile_image';
-const PASSWORD_KEY = 'keja-hunt_password';
-
 function loadValue(key: string): string | null {
   try {
     return localStorage.getItem(key);
@@ -366,44 +374,22 @@ function saveValue(key: string, value: string | null): void {
   }
 }
 
-/** What is kept for a password: a random salt and the digest, never the word. */
-interface PasswordRecord {
-  salt: string;
-  hash: string;
-}
-
-const toHex = (buffer: ArrayBuffer): string =>
-  Array.from(new Uint8Array(buffer))
-    .map(b => b.toString(16).padStart(2, '0'))
-    .join('');
-
-/**
- * Demo-grade only. A real deployment verifies the password on a server with a
- * slow KDF; this exists so the account screen can behave correctly — telling a
- * wrong current password from a right one across a reload — without ever
- * writing the password itself to disk.
- */
-const hashPassword = async (password: string, salt: string): Promise<string> => {
-  const bytes = new TextEncoder().encode(`${salt}:${password}`);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return toHex(digest);
-};
-
-const readPasswordRecord = (): PasswordRecord | null => {
-  const raw = loadValue(PASSWORD_KEY);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<PasswordRecord>;
-    return parsed?.salt && parsed?.hash ? { salt: parsed.salt, hash: parsed.hash } : null;
-  } catch (e) {
-    console.error('Failed to parse the stored password record:', e);
-    return null;
-  }
-};
-
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  /**
+   * Identity comes from AuthContext when Firebase is configured, and from the
+   * local state further down when it is not.
+   *
+   * Both paths exist because keja-hunt was a working localStorage prototype
+   * before it had a backend, and a missing .env.local should degrade to that
+   * rather than white-screen. The names this context exposes — isLoggedIn,
+   * userRole, currentUser, profileImage — are unchanged either way, which is
+   * what lets the twenty-two components reading them stay untouched.
+   */
+  const auth = useAuth();
+  const backendLive = isFirebaseConfigured;
+
   const [activePage, setActivePage] = useState<ViewPage>('home');
   /**
    * Seeded from the mock catalogue, then owned by whoever is signed in: a
@@ -499,15 +485,89 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>('prop-1');
-  const [userRole, setUserRole] = useState<UserRole>('tenant');
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
+  /**
+   * With a backend the catalogue comes from Firestore and replaces the seeded
+   * one entirely.
+   *
+   * Public listings arrive through a live subscription, so a block added by
+   * another caretaker appears without a refresh. Buildings the signed-in
+   * person manages are fetched separately and merged, because a listing hidden
+   * from public browse — a suspended owner's, or one pending review — is still
+   * theirs to see and edit.
+   */
+  useEffect(() => {
+    if (!backendLive) return;
+
+    const unsub = watchPublicBuildings(async live => {
+      let merged = live;
+
+      const uid = auth.fbUser?.uid;
+      if (uid && (auth.role === 'landlord' || auth.role === 'caretaker' || auth.role === 'admin')) {
+        try {
+          const mine = await listManagedBuildings(uid);
+          const byId = new Map(live.map(p => [p.id, p]));
+          mine.forEach(p => byId.set(p.id, p));
+          merged = Array.from(byId.values());
+        } catch (err) {
+          // A failure here costs the manager sight of their hidden listings,
+          // not the public catalogue — so the public list still renders.
+          console.error('[keja-hunt] could not load managed buildings:', err);
+        }
+      }
+
+      setProperties(merged);
+    });
+
+    return unsub;
+  }, [backendLive, auth.fbUser?.uid, auth.role]);
+
+  /**
+   * Units for whichever building is open.
+   *
+   * Only one building is subscribed at a time: the catalogue runs to dozens of
+   * blocks with a couple of dozen units each, and holding a listener on every
+   * one of them would be hundreds of reads for data nobody is looking at.
+   */
+  useEffect(() => {
+    if (!backendLive || !selectedPropertyId) return;
+    return watchUnits(selectedPropertyId, units => {
+      setUnitsMap(prev => ({ ...prev, [selectedPropertyId]: units }));
+    });
+  }, [backendLive, selectedPropertyId]);
+
+  const [localRole, setLocalRole] = useState<UserRole>('tenant');
+  const [localIsLoggedIn, setLocalIsLoggedIn] = useState<boolean>(false);
+
+  const isLoggedIn = backendLive ? auth.status === 'ready' : localIsLoggedIn;
+  const userRole = backendLive ? auth.role : localRole;
+
+  /**
+   * Local mode only. With a backend the role is written on the user document
+   * and changed by an admin, so a client-side setter would be a lie: the write
+   * would be rejected by the rules.
+   */
+  const setUserRole = (role: UserRole) => {
+    if (backendLive) {
+      console.warn('[keja-hunt] setUserRole ignored — roles are assigned by an admin on the server.');
+      return;
+    }
+    setLocalRole(role);
+  };
+
+  const setIsLoggedIn = (next: boolean) => {
+    if (backendLive) {
+      console.warn('[keja-hunt] setIsLoggedIn ignored — sign in through AuthContext.');
+      return;
+    }
+    setLocalIsLoggedIn(next);
+  };
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [pendingSavePropertyId, setPendingSavePropertyId] = useState<string | null>(null);
   const [filterState, setFilterState] = useState<FilterState>(initialFilterState);
   // Starts empty for everyone. The wishlist only ever holds what this account
   // added itself, so a visitor arrives to a blank list and a bare heart icon.
   const [savedPropertyIds, setSavedPropertyIds] = useState<string[]>([]);
-  const [currentUser, setCurrentUser] = useState<AccountIdentity>(() => {
+  const [localAccount, setLocalAccount] = useState<AccountIdentity>(() => {
     // Merged onto the default rather than replacing it, so a stored record
     // written before a field existed still yields a complete account.
     const stored = loadValue(ACCOUNT_KEY);
@@ -518,10 +578,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return DEFAULT_ACCOUNT;
     }
   });
-  // Identity that outlives a session: the photo and the password stay put
-  // through a logout, so signing back in does not mean uploading again.
-  const [profileImage, setProfileImageState] = useState<string | null>(() => loadValue(PROFILE_IMAGE_KEY));
-  const [passwordRecord, setPasswordRecord] = useState<PasswordRecord | null>(readPasswordRecord);
+  // Local mode only. With a backend the photo is a Cloud Storage URL on the
+  // user document, so it outlives the browser rather than the session.
+  const [localProfileImage, setLocalProfileImageState] = useState<string | null>(() => loadValue(PROFILE_IMAGE_KEY));
+
+  /**
+   * One record the whole app reads names from. Backed by the Firestore user
+   * document when there is one, so the navbar, profile page and dashboard
+   * greeting cannot drift into naming three different people.
+   */
+  const currentUser: AccountIdentity = backendLive
+    ? {
+        name: auth.profile?.name ?? '',
+        email: auth.profile?.email ?? '',
+        phone: auth.displayPhone,
+        role: auth.role,
+      }
+    : localAccount;
+
+  const profileImage = backendLive ? (auth.profile?.photoURL ?? null) : localProfileImage;
   const [siteReviews, setSiteReviews] = useState<SiteReview[]>(SITE_REVIEWS);
   const [hasReviewedSite, setHasReviewedSite] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -928,20 +1003,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
    * part of the account. Signing in passes nothing and inherits whatever the
    * account already holds.
    */
+  /**
+   * Finishes a sign-in: greets, and completes whatever the visitor was doing
+   * when they were interrupted by the login wall.
+   *
+   * With a backend this is the tail of the flow only — LoginPage authenticates
+   * through AuthContext and the effect below calls this when the session turns
+   * ready. In local mode it also does the signing in.
+   */
   const login = (role?: UserRole, details?: { name?: string; email?: string; phone?: string }) => {
-    setIsLoggedIn(true);
-    setUserRole(role ?? currentUser.role);
-    // Signing in and registering both know who this is, so the account shows
-    // what was typed rather than staying on the seeded placeholder.
-    if (role || details) {
-      setCurrentUser(prev => persistAccount({
-        ...prev,
-        role: role ?? prev.role,
-        name: details?.name?.trim() || prev.name,
-        email: details?.email?.trim() || prev.email,
-        phone: (details?.phone && formatKenyanPhone(details.phone)) || prev.phone,
-      }));
+    if (!backendLive) {
+      setLocalIsLoggedIn(true);
+      setLocalRole(role ?? localAccount.role);
+      if (role || details) {
+        setLocalAccount(prev => persistAccount({
+          ...prev,
+          role: role ?? prev.role,
+          name: details?.name?.trim() || prev.name,
+          email: details?.email?.trim() || prev.email,
+          phone: (details?.phone && formatKenyanPhone(details.phone)) || prev.phone,
+        }));
+      }
     }
+
     addToast('Welcome Back!', 'Logged in successfully.', 'success');
     if (pendingSavePropertyId) {
       const targetId = pendingSavePropertyId;
@@ -952,6 +1036,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
   };
+
+  /**
+   * Runs the post-sign-in tail exactly once per session.
+   *
+   * The sign-in itself happens in AuthContext, which this context cannot see
+   * the completion of directly — so the transition to 'ready' is the signal.
+   * The ref stops a re-render or a profile edit from re-greeting someone who
+   * has been signed in for ten minutes.
+   */
+  const greeted = React.useRef(false);
+  useEffect(() => {
+    if (!backendLive) return;
+    if (auth.status === 'ready' && !greeted.current) {
+      greeted.current = true;
+      login();
+    }
+    if (auth.status === 'signed-out') greeted.current = false;
+  }, [backendLive, auth.status]);
 
   /** Single writer for the stored account, so every path persists the same way. */
   const persistAccount = (next: AccountIdentity) => {
@@ -969,7 +1071,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
    * reachable here — the profile screen must not be able to change it.
    */
   const updateAccount = (details: Partial<Pick<AccountIdentity, 'name' | 'email' | 'phone'>>) => {
-    setCurrentUser(prev => {
+    if (backendLive) {
+      // The server stores E.164; formatKenyanPhone produces the spaced display
+      // form, so the raw value goes up and formatting happens on the way out.
+      void auth.updateProfile({
+        name: details.name?.trim() || undefined,
+        email: details.email?.trim() || undefined,
+        phone: details.phone?.trim() || undefined,
+      }).catch(err => {
+        console.error('[keja-hunt] profile update failed:', err);
+        addToast('Could not save', friendlyError(err), 'error');
+      });
+      return;
+    }
+
+    setLocalAccount(prev => {
       const next: AccountIdentity = {
         ...prev,
         // Trimmed, and a field left blank keeps what was there — the form must
@@ -982,27 +1098,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  /**
+   * In local mode this is a data URL in localStorage, which is why the app had
+   * a photo-shaped hole in its storage quota. With a backend the picker uploads
+   * to Cloud Storage first and passes the resulting URL, so nothing large is
+   * ever held here.
+   */
   const setProfileImage = (image: string | null) => {
+    if (backendLive) {
+      void auth.updateProfile({ photoURL: image }).catch(err => {
+        console.error('[keja-hunt] avatar update failed:', err);
+        addToast('Could not save photo', friendlyError(err), 'error');
+      });
+      return;
+    }
     // Storage first: a quota failure must not leave the screen showing a photo
     // that will be gone on the next reload.
     saveValue(PROFILE_IMAGE_KEY, image);
-    setProfileImageState(image);
-  };
-
-  const setPassword = async (password: string) => {
-    const salt = toHex(crypto.getRandomValues(new Uint8Array(16)).buffer);
-    const record: PasswordRecord = { salt, hash: await hashPassword(password, salt) };
-    saveValue(PASSWORD_KEY, JSON.stringify(record));
-    setPasswordRecord(record);
-  };
-
-  const verifyPassword = async (password: string) => {
-    if (!passwordRecord) return false;
-    return (await hashPassword(password, passwordRecord.salt)) === passwordRecord.hash;
+    setLocalProfileImageState(image);
   };
 
   const logout = () => {
-    setIsLoggedIn(false);
+    if (backendLive) {
+      void auth.signOut().catch(err => {
+        console.error('[keja-hunt] sign out failed:', err);
+        addToast('Could not sign out', friendlyError(err), 'error');
+      });
+    } else {
+      setLocalIsLoggedIn(false);
+    }
     // The wishlist belongs to the account, not the browser — whoever uses the
     // app next is a visitor again, with an empty list and a count of zero.
     setSavedPropertyIds([]);
@@ -1274,9 +1398,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateAccount,
         profileImage,
         setProfileImage,
-        hasPassword: passwordRecord !== null,
-        setPassword,
-        verifyPassword,
+        backendLive,
+        currentUid: auth.fbUser?.uid ?? null,
         siteReviews,
         hasReviewedSite,
         addSiteReview,

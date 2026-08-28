@@ -1,19 +1,26 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
-import { ShieldCheck, Lock, Smartphone, ArrowRight, Sparkles } from 'lucide-react';
-
-/** Digits in the SMS code — one input box each. */
-const OTP_LENGTH = 4;
+import { useAuth } from '../../context/AuthContext';
+import { friendlyError } from '../../services/firebase/errors';
+import { toE164 } from '../../services/firebase/auth';
+import { ShieldCheck, Lock, Smartphone, ArrowRight, Sparkles, Loader2 } from 'lucide-react';
 
 /**
- * Stand-in for the code a real gateway would send. Declared once so the toast
- * that offers it and the fill that applies it cannot drift apart.
+ * Digits in the SMS code — one input box each.
+ *
+ * Six, not the four the demo used: Firebase Phone Auth sends a six-digit code
+ * and there is no way to ask it for a shorter one.
  */
-const DEMO_OTP = '1234';
+const OTP_LENGTH = 6;
+
+/** Where the invisible reCAPTCHA widget mounts. Firebase requires one to send. */
+const RECAPTCHA_CONTAINER_ID = 'keja-hunt-recaptcha';
 
 export const LoginPage: React.FC = () => {
-  const { currentUser, setActivePage, addToast, login } = useApp();
-  const [phone, setPhone] = useState('0712345678');
+  const { setActivePage, addToast, backendLive, currentUser, login } = useApp();
+  const auth = useAuth();
+  const [phone, setPhone] = useState('');
+  const [busy, setBusy] = useState(false);
   const [otpDigits, setOtpDigits] = useState<string[]>(() => Array(OTP_LENGTH).fill(''));
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
@@ -78,33 +85,89 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const handleSendOtp = (e: React.FormEvent) => {
+  const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    setOtpDigits(Array(OTP_LENGTH).fill(''));
-    setStep('otp');
-    // Tapping the toast fills the boxes. The handler runs on click, by which
-    // point the OTP step has rendered and the inputs exist to focus.
-    addToast(
-      'SMS OTP Sent',
-      `Tap here to fill the demo code ${DEMO_OTP}`,
-      'info',
-      () => writeDigits(0, DEMO_OTP)
-    );
+
+    // Checked here as well as in the service, because an invalid number is the
+    // one failure worth catching before it costs an SMS.
+    if (!toE164(phone)) {
+      addToast('Check the number', 'Enter a Kenyan mobile number, e.g. 0712 345 678.', 'error');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await auth.sendOtp(phone, RECAPTCHA_CONTAINER_ID);
+      setOtpDigits(Array(OTP_LENGTH).fill(''));
+      setStep('otp');
+      addToast('Code sent', `We sent a ${OTP_LENGTH}-digit code to ${phone}.`, 'success');
+    } catch (err) {
+      console.error('[keja-hunt] OTP send failed:', err);
+      addToast('Could not send the code', friendlyError(err), 'error');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleVerifyOtp = (e: React.FormEvent) => {
-    e.preventDefault();
-    // No role is passed: `login` inherits whatever the account was registered
-    // as. Routed off the same value rather than off `userRole`, which has not
-    // re-rendered yet at this point.
-    const role = currentUser.role;
-    login(undefined, { phone });
-
-    if (role === 'tenant') setActivePage('tenant_dashboard');
-    else if (role === 'landlord') setActivePage('landlord_dashboard');
-    else if (role === 'caretaker') setActivePage('caretaker_dashboard');
-    else setActivePage('admin_dashboard');
+  const handleGoogle = async () => {
+    setBusy(true);
+    try {
+      await auth.signInWithGoogle();
+      // Nothing is routed here. The auth listener decides between profile
+      // completion and the dashboard, and doing it here too would fight it.
+    } catch (err) {
+      console.error('[keja-hunt] Google sign-in failed:', err);
+      addToast('Could not sign in', friendlyError(err), 'error');
+    } finally {
+      setBusy(false);
+    }
   };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    // Local mode: no Firebase project configured, so the old behaviour stands
+    // and the app keeps working as the prototype it was.
+    if (!backendLive) {
+      const role = currentUser.role;
+      login(undefined, { phone });
+      if (role === 'tenant') setActivePage('tenant_dashboard');
+      else if (role === 'landlord') setActivePage('landlord_dashboard');
+      else if (role === 'caretaker') setActivePage('caretaker_dashboard');
+      else setActivePage('admin_dashboard');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await auth.confirmOtp(otpDigits.join(''));
+      // Where to land is not decided here: a first-time caller has no profile
+      // yet and App routes them to completion. Returning users are routed by
+      // the effect below, once the role has actually arrived.
+    } catch (err) {
+      console.error('[keja-hunt] OTP verification failed:', err);
+      addToast('That code did not work', friendlyError(err), 'error');
+      setOtpDigits(Array(OTP_LENGTH).fill(''));
+      otpRefs.current[0]?.focus();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /**
+   * Sends a returning user to their dashboard once the profile has loaded.
+   *
+   * This cannot happen in the verify handler: at that moment the user document
+   * has not been read yet, so the role is not known and every sign-in would
+   * land on the tenant dashboard.
+   */
+  useEffect(() => {
+    if (!backendLive || auth.status !== 'ready') return;
+    if (auth.role === 'landlord') setActivePage('landlord_dashboard');
+    else if (auth.role === 'caretaker') setActivePage('caretaker_dashboard');
+    else if (auth.role === 'admin') setActivePage('admin_dashboard');
+    else setActivePage('tenant_dashboard');
+  }, [backendLive, auth.status, auth.role, setActivePage]);
 
   return (
     <div className="flex-1 bg-slate-50 dark:bg-slate-950 py-6 flex items-center justify-center transition-colors px-4">
@@ -114,7 +177,7 @@ export const LoginPage: React.FC = () => {
             <ShieldCheck className="w-7 h-7" />
           </div>
           <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">keja-hunt Login</h2>
-          <p className="text-xs text-slate-500">Fast login via Kenyan phone number SMS OTP</p>
+          <p className="text-xs text-slate-500">Sign in with your Kenyan phone number</p>
         </div>
 
         {step === 'phone' ? (
@@ -136,17 +199,54 @@ export const LoginPage: React.FC = () => {
 
             <button
               type="submit"
-              className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-lg transition-all flex items-center justify-center gap-2"
+              disabled={busy}
+              className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-lg transition-all flex items-center justify-center gap-2"
             >
-              <span>Send SMS OTP Code</span>
-              <ArrowRight className="w-4 h-4" />
+              {busy ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Sending…</span>
+                </>
+              ) : (
+                <>
+                  <span>Send SMS Code</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
             </button>
+
+            {backendLive && (
+              <>
+                <div className="flex items-center gap-3 pt-1">
+                  <div className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">or</span>
+                  <div className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
+                </div>
+
+                {/* Free, instant, and the way in when SMS quota is exhausted or
+                    the number is on a network the gateway is struggling with. */}
+                <button
+                  type="button"
+                  onClick={handleGoogle}
+                  disabled={busy}
+                  className="w-full py-3.5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-60 text-slate-700 dark:text-slate-200 text-xs font-extrabold transition-all flex items-center justify-center gap-2"
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"/>
+                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.65l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23z"/>
+                    <path fill="#FBBC05" d="M5.84 14.11a6.6 6.6 0 0 1 0-4.22V7.05H2.18a11 11 0 0 0 0 9.9l3.66-2.84z"/>
+                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.05l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38z"/>
+                  </svg>
+                  <span>Continue with Google</span>
+                </button>
+              </>
+            )}
           </form>
         ) : (
           <form onSubmit={handleVerifyOtp} className="space-y-4">
             <div>
               <label className="text-xs font-bold text-slate-700 dark:text-slate-300" id="otp-label">
-                Enter 4-Digit SMS OTP Code
+                Enter the 6-digit SMS code
               </label>
 
               {/* One box per digit. The group is labelled once rather than each
@@ -157,7 +257,7 @@ export const LoginPage: React.FC = () => {
                     key={index}
                     ref={(el) => { otpRefs.current[index] = el; }}
                     type="text"
-                    // A 4-digit code: phones open the number pad, and iOS and
+                    // A 6-digit code: phones open the number pad, and iOS and
                     // Android offer the code straight from the SMS. Only the
                     // first box claims the autofill, which then pastes across.
                     inputMode="numeric"
@@ -195,25 +295,53 @@ export const LoginPage: React.FC = () => {
                   />
                 ))}
               </div>
-              <p className="text-[10px] text-emerald-600 font-bold text-center mt-1">Tip: Enter 1234 for instant demo login</p>
+              <p className="text-[10px] text-slate-400 font-bold text-center mt-1">
+                Sent to {phone}.{' '}
+                <button
+                  type="button"
+                  onClick={() => { auth.cancelOtp(); setStep('phone'); }}
+                  className="text-emerald-600 underline"
+                >
+                  Change number
+                </button>
+              </p>
             </div>
 
             <button
               type="submit"
-              disabled={!isOtpComplete}
-              className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-lg transition-all"
+              disabled={!isOtpComplete || busy}
+              className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-lg transition-all flex items-center justify-center gap-2"
             >
-              Verify OTP & Sign In
+              {busy ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Verifying…</span>
+                </>
+              ) : (
+                <span>Verify &amp; sign in</span>
+              )}
             </button>
           </form>
         )}
 
-        <div className="text-center text-xs text-slate-400">
-          Don't have an account?{' '}
-          <button onClick={() => setActivePage('register')} className="text-emerald-600 font-bold underline">
-            Register Here
-          </button>
-        </div>
+        {/* Firebase mounts its invisible reCAPTCHA here. It must exist in the
+            DOM before the first send, and must not be unmounted between
+            attempts — a consumed widget cannot be reused, and tearing it down
+            makes the retry fail for a reason the user cannot act on. */}
+        <div id={RECAPTCHA_CONTAINER_ID} />
+
+        {backendLive ? (
+          <p className="text-center text-xs text-slate-400">
+            New here? Sign in with your number and we will set your account up.
+          </p>
+        ) : (
+          <div className="text-center text-xs text-slate-400">
+            Don't have an account?{' '}
+            <button onClick={() => setActivePage('register')} className="text-emerald-600 font-bold underline">
+              Register Here
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
