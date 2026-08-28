@@ -10,6 +10,7 @@ import { AddBuildingModal } from '../common/AddBuildingModal';
 import { EditListingCardModal } from '../common/EditListingCardModal';
 import { SelectDropdown } from '../common/SelectDropdown';
 import { BuildingTeamPanel } from '../common/BuildingTeamPanel';
+import { NoBuildingsYet } from '../common/NoBuildingsYet';
 import { PortalSidebar, PortalSidebarTrigger } from '../common/PortalSidebar';
 import {
   Building2, Banknote, Users, TrendingUp, CheckCircle2, Clock, PlusCircle,
@@ -22,7 +23,11 @@ import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from 'recha
 type LandlordTab = 'buildingView' | 'overview' | 'portfolio' | 'caretakers' | 'tenants';
 
 export const LandlordDashboard: React.FC = () => {
-  const { setActivePage, addToast, properties, currentUser, unitsMap, saveUnit, backendLive,
+  // Aliased, so every use below is scoped to this landlord's own blocks rather
+  // than every listing on the platform. With mock data the two were the same
+  // thing; with real accounts they are not.
+  const { setActivePage, addToast, managedProperties: properties, currentUser,
+          unitsMap, saveUnit, backendLive,
           setSelectedPropertyId: selectPropertyGlobally } = useApp();
 
   const [activeTab, setActiveTab] = useState<LandlordTab>('buildingView');
@@ -127,6 +132,18 @@ export const LandlordDashboard: React.FC = () => {
   const ownerFirstName = ownerName.split(' ')[0];
 
   const selectedProperty = properties.find(p => p.id === selectedPropertyId);
+
+  /**
+   * Distinct caretakers across this landlord's own blocks.
+   *
+   * The badge used to read the mock roster's length, so a landlord with no
+   * buildings at all was told they had three caretakers. Falls back to the
+   * mock roster only in local prototype mode, where there are no assignments
+   * to count.
+   */
+  const caretakerCount = backendLive
+    ? new Set(properties.flatMap(p => p.caretakerIds ?? [])).size
+    : CARETAKERS.length;
   const currentUnits = selectedPropertyId !== 'all' ? (unitsMap[selectedPropertyId] || []) : Object.values(unitsMap).flat();
   const selectedStats = selectedPropertyId !== 'all' ? calculatePropertyStats(currentUnits) : null;
 
@@ -359,7 +376,7 @@ export const LandlordDashboard: React.FC = () => {
               {[
                 { id: 'overview' as LandlordTab, label: 'Revenue Overview', icon: LayoutDashboard },
                 { id: 'portfolio' as LandlordTab, label: 'Properties Overview', icon: Layers, badge: `${properties.length}` },
-                { id: 'caretakers' as LandlordTab, label: 'On-Site Caretakers', icon: Key, badge: `${CARETAKERS.length}` },
+                { id: 'caretakers' as LandlordTab, label: 'On-Site Caretakers', icon: Key, badge: `${caretakerCount}` },
                 { id: 'tenants' as LandlordTab, label: 'Tenant Directory', icon: Users, badge: `${totalPortfolioOccupied}` },
               ].map((tab) => {
                 const Icon = tab.icon;
@@ -417,6 +434,13 @@ export const LandlordDashboard: React.FC = () => {
 
           {/* MAIN TAB CONTENT DISPLAY */}
           <div className="lg:col-span-8 xl:col-span-9 space-y-6">
+            {/* A new landlord owns nothing yet. Every control below assumes a
+                building to act on, so they get the empty state instead of a
+                switcher with nothing in it. */}
+            {properties.length === 0 ? (
+              <NoBuildingsYet role="landlord" onAddBuilding={() => setIsAddBuildingOpen(true)} />
+            ) : (
+            <>
             {/* TOP QUICK NAVIGATION & BUILDING SWITCHER BAR */}
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 sm:p-4 rounded-2xl sm:rounded-3xl shadow-sm space-y-2.5 sm:space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
@@ -484,7 +508,7 @@ export const LandlordDashboard: React.FC = () => {
                   { id: 'buildingView' as LandlordTab, label: 'Building Units', short: 'Units' },
                   { id: 'overview' as LandlordTab, label: 'Revenue', short: 'Revenue' },
                   { id: 'portfolio' as LandlordTab, label: 'Portfolio', short: 'Blocks', badge: `${properties.length}` },
-                  { id: 'caretakers' as LandlordTab, label: 'Caretakers', short: 'Staff', badge: `${CARETAKERS.length}` },
+                  { id: 'caretakers' as LandlordTab, label: 'Caretakers', short: 'Staff', badge: `${caretakerCount}` },
                   { id: 'tenants' as LandlordTab, label: 'Tenants', short: 'Tenants', badge: `${totalPortfolioOccupied}` },
                 ].map(tab => {
                   const isActive = activeTab === tab.id;
@@ -869,7 +893,7 @@ export const LandlordDashboard: React.FC = () => {
                       <span>Assigned Caretakers</span>
                       <Key className="w-4 h-4 text-emerald-500" />
                     </div>
-                    <div className="text-2xl font-extrabold text-slate-900 dark:text-white">{CARETAKERS.length}</div>
+                    <div className="text-2xl font-extrabold text-slate-900 dark:text-white">{caretakerCount}</div>
                     <div className="text-[11px] text-emerald-600 font-bold">100% on-site coverage</div>
                   </div>
                 </div>
@@ -1027,6 +1051,8 @@ export const LandlordDashboard: React.FC = () => {
                 </div>
               </div>
             )}
+            </>
+            )}
           </div>
         </div>
       </div>
@@ -1036,7 +1062,7 @@ export const LandlordDashboard: React.FC = () => {
         isOpen={isUnitModalOpen}
         onClose={() => setIsUnitModalOpen(false)}
         initialUnit={editingUnit}
-        defaultPropertyId={selectedPropertyId !== 'all' ? selectedPropertyId : 'prop-1'}
+        defaultPropertyId={selectedPropertyId !== 'all' ? selectedPropertyId : (properties[0]?.id ?? '')}
         onSaveUnit={handleSaveUnit}
       />
 

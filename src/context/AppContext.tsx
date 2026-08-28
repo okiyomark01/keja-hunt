@@ -32,6 +32,16 @@ interface AppContextType {
   activePage: ViewPage;
   setActivePage: (page: ViewPage) => void;
   properties: Property[];
+  /**
+   * Only the buildings the signed-in person is responsible for: those they own
+   * plus those they are an assigned caretaker on. This is what the landlord and
+   * caretaker dashboards list.
+   *
+   * An admin gets everything, since managing the whole platform is the job. In
+   * local prototype mode there are no accounts to attribute buildings to, so
+   * this is the full catalogue and the dashboards behave as they always did.
+   */
+  managedProperties: Property[];
   /** Every house unit in the portfolio, keyed by the building it belongs to. */
   unitsMap: Record<string, PropertyHouseUnit[]>;
   /** Inserts a new unit or replaces an existing one, by id. */
@@ -540,13 +550,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
    * blocks with a couple of dozen units each, and holding a listener on every
    * one of them would be hundreds of reads for data nobody is looking at.
    */
-  const managedIds = useMemo(() => {
+  /**
+   * Clears cached building data when the signed-in account changes.
+   *
+   * Units are keyed by building id and accumulate as buildings are opened.
+   * Without this, signing out and back in as someone else leaves the previous
+   * person's units in state — the new account's dashboard counted six units
+   * across zero blocks, and those units belonged to a landlord who had just
+   * signed out.
+   */
+  const lastUid = React.useRef<string | null>(null);
+  useEffect(() => {
+    if (!backendLive) return;
+    const uid = auth.fbUser?.uid ?? null;
+    if (lastUid.current !== uid) {
+      lastUid.current = uid;
+      setUnitsMap({});
+    }
+  }, [backendLive, auth.fbUser?.uid]);
+
+  const managedProperties = useMemo(() => {
+    // No backend means no ownership to filter on; the prototype treats the
+    // whole seeded catalogue as the signed-in person's portfolio.
+    if (!backendLive) return properties;
+
     const uid = auth.fbUser?.uid;
-    if (!uid) return [] as string[];
-    return properties
-      .filter(p => p.landlordId === uid || (p.caretakerIds ?? []).includes(uid))
-      .map(p => p.id);
-  }, [properties, auth.fbUser?.uid]);
+    if (!uid) return [] as Property[];
+    if (auth.role === 'admin') return properties;
+
+    return properties.filter(
+      p => p.landlordId === uid || (p.caretakerIds ?? []).includes(uid)
+    );
+  }, [backendLive, properties, auth.fbUser?.uid, auth.role]);
+
+  const managedIds = useMemo(
+    () => managedProperties.map(p => p.id),
+    [managedProperties]
+  );
 
   /**
    * Units for the buildings currently worth watching.
@@ -1446,6 +1486,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setProfileImage,
         backendLive,
         currentUid: auth.fbUser?.uid ?? null,
+        managedProperties,
         siteReviews,
         hasReviewedSite,
         addSiteReview,

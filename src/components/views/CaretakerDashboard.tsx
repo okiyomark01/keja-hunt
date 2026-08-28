@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { NoBuildingsYet } from '../common/NoBuildingsYet';
 import { calculatePropertyStats } from '../../data/mockUnitsData';
 import { PropertyHouseUnit } from '../../types';
 import { UnitUploadModal } from '../common/UnitUploadModal';
@@ -34,7 +35,11 @@ type BuildingTab = 'units' | 'inventory';
 const CARETAKER_NAME = 'Juma Omondi';
 
 export const CaretakerDashboard: React.FC = () => {
-  const { setActivePage, addToast, properties, hotRequests, requestHotSlot, unitsMap, saveUnit, setUnitStatus } = useApp();
+  // Aliased to the blocks this caretaker is actually assigned to. The page
+  // already claimed to show "your assigned blocks" while listing every
+  // building on the platform.
+  const { setActivePage, addToast, managedProperties: properties, hotRequests,
+          requestHotSlot, unitsMap, saveUnit, setUnitStatus } = useApp();
 
   const [view, setView] = useState<CaretakerView>({ kind: 'overview' });
   const [buildingTab, setBuildingTab] = useState<BuildingTab>('units');
@@ -286,13 +291,20 @@ export const CaretakerDashboard: React.FC = () => {
 
           {/* MAIN CONTENT */}
           <div className="lg:col-span-8 xl:col-span-9 space-y-6">
+            {/* A caretaker holds the role everywhere but can act only on the
+                buildings they are attached to. Until a landlord assigns them —
+                or they add a building themselves — there is nothing to manage. */}
+            {properties.length === 0 && (
+              <NoBuildingsYet role="caretaker" onAddBuilding={() => setIsAddBuildingOpen(true)} />
+            )}
+
             {/* ---------------- GENERAL DASHBOARD ---------------- */}
-            {view.kind === 'overview' && (
+            {properties.length > 0 && view.kind === 'overview' && (
               <div className="space-y-6">
                 <div>
                   <h2 className="text-xl font-black text-slate-900 dark:text-white">General Dashboard</h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Every unit across your {properties.length} assigned blocks, at a glance.
+                    Every unit across your {properties.length} assigned {properties.length === 1 ? 'block' : 'blocks'}, at a glance.
                   </p>
                 </div>
 
@@ -621,14 +633,17 @@ export const CaretakerDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Unit Upload & Video Modal */}
-      <UnitUploadModal
-        isOpen={isUnitModalOpen}
-        onClose={() => setIsUnitModalOpen(false)}
-        initialUnit={editingUnit}
-        defaultPropertyId={selectedProperty?.id ?? properties[0].id}
-        onSaveUnit={handleSaveUnit}
-      />
+      {/* Unit Upload & Video Modal — needs a building to put the unit in, and a
+          caretaker with no assignments has none. */}
+      {(selectedProperty || properties.length > 0) && (
+        <UnitUploadModal
+          isOpen={isUnitModalOpen}
+          onClose={() => setIsUnitModalOpen(false)}
+          initialUnit={editingUnit}
+          defaultPropertyId={selectedProperty?.id ?? properties[0].id}
+          onSaveUnit={handleSaveUnit}
+        />
+      )}
 
       {/* Edit Building Specs Modal — only meaningful with a building open */}
       {selectedProperty && (
