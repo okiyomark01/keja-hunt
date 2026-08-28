@@ -329,9 +329,11 @@ async function main() {
 
   console.log(`\nSeeding ${PROJECT_ID}${LIVE ? '  ** LIVE PROJECT **' : ' (emulators)'}…\n`);
 
+  let authAccounts = true;
   try {
     await seedPeople(auth, db);
   } catch (err) {
+    authAccounts = false;
     // Firebase Auth is not enabled until the project is on the Blaze plan.
     // The listings are the point of seeding, and they do not need auth
     // accounts to exist — so this is reported and stepped over rather than
@@ -352,10 +354,20 @@ ${LIVE
   ? `
 Listings are now live on ${PROJECT_ID}. Run "npm run dev" and they will show
 for anyone, signed in or not.
+${authAccounts
+  ? `
+The accounts below exist and Firebase Auth is enabled, but their numbers are
+placeholders that cannot receive a real SMS. To sign in on the live project,
+use your OWN number — the app will create your account — then run:
 
+    npm run promote -- <your number>
+
+to make it an admin. For signing in AS the demo cast, use the emulator:
+"npm run dev:local", where any of these numbers works with no SMS at all.`
+  : `
 Sign-in accounts were NOT created: Firebase Auth is not enabled on this
 project yet. The people below exist as profile records so listings carry real
-names, but nobody can sign in until you enable Authentication (Blaze plan).`
+names, but nobody can sign in until you enable Authentication (Blaze plan).`}`
   : `
 Sign in at http://localhost:5173 with any of these. The Auth emulator sends no
 SMS — read the code from the terminal running the emulators, or from

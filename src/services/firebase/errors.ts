@@ -9,6 +9,13 @@ const MESSAGES: Record<string, string> = {
   'auth/too-many-requests': 'Too many attempts. Wait a few minutes before trying again.',
   'auth/quota-exceeded': 'SMS sending is temporarily unavailable. Try signing in with Google.',
   'auth/popup-closed-by-user': 'Sign-in was cancelled.',
+  // Raised when a provider is not switched on for the project — most often
+  // Google, whose console toggle also provisions its OAuth client.
+  'auth/operation-not-allowed':
+    'That sign-in method is not enabled for this project yet. Use your phone number instead.',
+  'auth/unauthorized-domain':
+    'This site is not on the project\'s authorised domains, so sign-in is blocked here.',
+  'auth/billing-not-enabled': 'SMS sign-in is not available on this project yet.',
   'auth/popup-blocked': 'Your browser blocked the sign-in window. Allow pop-ups and try again.',
   'auth/account-exists-with-different-credential':
     'This account already exists with a different sign-in method. Use the one you signed up with.',
