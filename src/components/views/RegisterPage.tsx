@@ -39,6 +39,15 @@ export const RegisterPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [busy, setBusy] = useState(false);
+  /*
+   * Bumped after every failed send. It is the React key on the reCAPTCHA
+   * container, so a failure unmounts that div and mounts a new one —
+   * grecaptcha tracks widgets by element, and will not render into one it has
+   * already used. Without this the first failure makes every retry fail with
+   * "reCAPTCHA has already been rendered in this element" until the page is
+   * reloaded.
+   */
+  const [recaptchaNonce, setRecaptchaNonce] = useState(0);
 
   const [step, setStep] = useState<'details' | 'otp'>('details');
   const [otpDigits, setOtpDigits] = useState<string[]>(() => Array(OTP_LENGTH).fill(''));
@@ -142,6 +151,8 @@ export const RegisterPage: React.FC = () => {
     } catch (err) {
       console.error('[keja-hunt] OTP send failed:', err);
       addToast('Could not send the code', friendlyError(err), 'error');
+      // Fresh container for the retry — see recaptchaNonce.
+      setRecaptchaNonce(n => n + 1);
     } finally {
       setBusy(false);
     }
@@ -367,7 +378,7 @@ export const RegisterPage: React.FC = () => {
 
         {/* Firebase mounts its invisible reCAPTCHA here. It must exist before
             the first send and must not be torn down between attempts. */}
-        <div id={RECAPTCHA_CONTAINER_ID} />
+        <div key={recaptchaNonce} id={RECAPTCHA_CONTAINER_ID} />
 
         {/*
           * While completing a profile the visitor is already authenticated, so

@@ -6,7 +6,9 @@ const MESSAGES: Record<string, string> = {
   'auth/invalid-phone-number': 'That phone number does not look right. Use the format 0712 345 678.',
   'auth/invalid-verification-code': 'That code is not correct. Check the SMS and try again.',
   'auth/code-expired': 'That code has expired. Request a new one.',
-  'auth/too-many-requests': 'Too many attempts. Wait a few minutes before trying again.',
+  'auth/too-many-requests':
+    'Too many attempts from this device. Firebase has blocked it for a while — ' +
+    'wait 15–60 minutes, or try from a different network.',
   'auth/quota-exceeded': 'SMS sending is temporarily unavailable. Try again in a few minutes.',
   // Raised when a provider is not switched on for the project — most often
   // Google, whose console toggle also provisions its OAuth client.
@@ -55,6 +57,17 @@ export function friendlyError(error: unknown, fallback = 'Something went wrong. 
     const bare = e.code.split('/').pop() ?? '';
     if (MESSAGES[bare]) return MESSAGES[bare];
   }
+
+  /*
+   * An unmapped code still shows the code.
+   *
+   * "Something went wrong. Please try again." is true of every failure and
+   * useful for none of them — it sent us round several diagnostic loops where
+   * the real answer was sitting in the console the whole time. Anything not
+   * recognised above is by definition something nobody has seen yet, so the
+   * one person who can act on it should be able to read it off the screen.
+   */
+  if (e?.code) return `${fallback} (${e.code})`;
   return fallback;
 }
 

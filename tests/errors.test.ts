@@ -50,9 +50,14 @@ describe('friendlyError', () => {
     expect(friendlyError({ code: 'permission-denied' })).toMatch(/do not have permission/i);
   });
 
-  it('falls back to the caller’s message for an unknown code', () => {
-    expect(friendlyError({ code: 'auth/some-future-code' }, 'Custom fallback.'))
-      .toBe('Custom fallback.');
+  it('shows the raw code for an unknown error, so it can be acted on', () => {
+    const msg = friendlyError({ code: 'auth/some-future-code' }, 'Custom fallback.');
+    expect(msg).toContain('Custom fallback.');
+    expect(msg).toContain('auth/some-future-code');
+  });
+
+  it('omits the parenthetical when there is no code at all', () => {
+    expect(friendlyError(undefined, 'Plain fallback.')).toBe('Plain fallback.');
   });
 
   it('handles a non-error value without throwing', () => {

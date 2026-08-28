@@ -96,15 +96,16 @@ export function resetRecaptcha(): void {
   }
 
   /*
-   * clear() releases Firebase's handle but leaves grecaptcha's own markup in
-   * the container, and grecaptcha refuses to render twice into the same
-   * element: "reCAPTCHA has already been rendered in this element". So the
-   * first failure would make every retry fail for a different and more
-   * confusing reason than the original. Emptying the node is what actually
-   * makes a retry possible.
+   * grecaptcha refuses to render twice into the same element — "reCAPTCHA has
+   * already been rendered in this element" — so after any failure every retry
+   * dies for a different and more confusing reason than the original.
+   *
+   * Emptying the node is not enough: grecaptcha keys its registry on the
+   * element object, not its contents, so the same node stays "rendered" even
+   * when empty. The caller has to mount a genuinely new element, which is what
+   * the changing React key on the container div does. This just drops our
+   * handles so the next ensureRecaptcha builds against whatever is there now.
    */
-  const node = verifierContainerId ? document.getElementById(verifierContainerId) : null;
-  if (node) node.innerHTML = '';
 
   verifier = null;
   verifierContainerId = null;
