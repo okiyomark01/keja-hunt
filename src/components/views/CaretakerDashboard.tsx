@@ -32,6 +32,10 @@ type CaretakerView =
 type BuildingTab = 'units' | 'inventory';
 
 /** Who this hub is signed in as — stamped on hot requests to admin. */
+/**
+ * Fallback only. The signed-in caretaker's own name is used when there is one;
+ * this stands in for the local prototype, which has no accounts.
+ */
 const CARETAKER_NAME = 'Juma Omondi';
 
 export const CaretakerDashboard: React.FC = () => {
@@ -39,7 +43,7 @@ export const CaretakerDashboard: React.FC = () => {
   // already claimed to show "your assigned blocks" while listing every
   // building on the platform.
   const { setActivePage, addToast, managedProperties: properties, hotRequests,
-          requestHotSlot, unitsMap, saveUnit, setUnitStatus } = useApp();
+          requestHotSlot, unitsMap, saveUnit, setUnitStatus, currentUser } = useApp();
 
   const [view, setView] = useState<CaretakerView>({ kind: 'overview' });
   const [buildingTab, setBuildingTab] = useState<BuildingTab>('units');
@@ -177,7 +181,7 @@ export const CaretakerDashboard: React.FC = () => {
             />
             <div className="min-w-0">
               <h1 className="text-sm sm:text-base font-extrabold text-white truncate leading-tight">
-                Juma Omondi
+                {currentUser.name || CARETAKER_NAME}
               </h1>
               <span className="block text-[10px] sm:text-[11px] text-emerald-100/70 truncate">
                 {properties.length} blocks • <span className="font-bold text-amber-300">4.9★</span>
@@ -377,7 +381,7 @@ export const CaretakerDashboard: React.FC = () => {
                       <span>Repairs &amp; Plumber Logs</span>
                     </h3>
                     <div className="p-3.5 rounded-2xl bg-amber-500/10 text-amber-900 dark:text-amber-300 text-xs">
-                      Unit Apt 203 requested shower head replacement. Caretaker Juma assigned plumber.
+                      Unit Apt 203 requested a shower head replacement. A plumber has been assigned.
                     </div>
                   </div>
 
@@ -438,7 +442,7 @@ export const CaretakerDashboard: React.FC = () => {
                         </span>
                       ) : (
                         <button
-                          onClick={() => requestHotSlot(selectedProperty.id, CARETAKER_NAME)}
+                          onClick={() => requestHotSlot(selectedProperty.id, currentUser.name || CARETAKER_NAME)}
                           title={
                             isPromoted
                               ? `KSh ${HOT_FEE_KSH.toLocaleString()} adds ${HOT_DURATION_DAYS} days on top of the days you have left — nothing is lost by renewing early`
