@@ -1,0 +1,50 @@
+/**
+ * The error map is the only thing standing between a Firebase error code and
+ * what a house hunter reads in a toast. These are cheap to get wrong — a code
+ * added to the SDK, a typo in a key — and the failure is invisible until
+ * someone hits that exact case.
+ */
+import { describe, it, expect } from 'vitest';
+import { friendlyError, isPermissionDenied } from '../src/services/firebase/errors';
+
+describe('friendlyError', () => {
+  it('explains a provider that is not switched on, rather than showing the code', () => {
+    const msg = friendlyError({ code: 'auth/operation-not-allowed' });
+    expect(msg).toMatch(/not enabled for this project/i);
+    expect(msg).not.toMatch(/auth\//);
+  });
+
+  it('explains an unauthorised domain', () => {
+    expect(friendlyError({ code: 'auth/unauthorized-domain' })).toMatch(/authorised domains/i);
+  });
+
+  it('tells a Kenyan user the phone format when the number is rejected', () => {
+    expect(friendlyError({ code: 'auth/invalid-phone-number' })).toMatch(/0712 345 678/);
+  });
+
+  it('suggests Google when SMS quota is exhausted', () => {
+    expect(friendlyError({ code: 'auth/quota-exceeded' })).toMatch(/Google/);
+  });
+
+  it('handles a bare Firestore code with no service prefix', () => {
+    expect(friendlyError({ code: 'permission-denied' })).toMatch(/do not have permission/i);
+  });
+
+  it('falls back to the caller’s message for an unknown code', () => {
+    expect(friendlyError({ code: 'auth/some-future-code' }, 'Custom fallback.'))
+      .toBe('Custom fallback.');
+  });
+
+  it('handles a non-error value without throwing', () => {
+    expect(friendlyError(undefined)).toMatch(/went wrong/i);
+    expect(friendlyError('a string')).toMatch(/went wrong/i);
+  });
+});
+
+describe('isPermissionDenied', () => {
+  it('is true only for a rules rejection', () => {
+    expect(isPermissionDenied({ code: 'permission-denied' })).toBe(true);
+    expect(isPermissionDenied({ code: 'unavailable' })).toBe(false);
+    expect(isPermissionDenied(null)).toBe(false);
+  });
+});
