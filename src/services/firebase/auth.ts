@@ -43,17 +43,43 @@ export function formatE164ForDisplay(e164: string): string {
 }
 
 let verifier: RecaptchaVerifier | null = null;
+/** Which container the cached verifier was built against. */
+let verifierContainerId: string | null = null;
+let verifierElement: HTMLElement | null = null;
 
 /**
  * Firebase requires a reCAPTCHA to send an SMS. 'invisible' means no puzzle
  * for the user in the normal case; Google still challenges traffic it distrusts.
  *
- * The verifier is created once and reused. Recreating it per attempt leaves
- * orphaned widgets in the DOM and makes the second send fail.
+ * The verifier is reused rather than rebuilt per attempt — rebuilding leaves
+ * orphaned widgets in the DOM and breaks the second send. But it is only safe
+ * to reuse while it still belongs to the element on screen, and two things
+ * break that:
+ *
+ *   - The login and register screens each mount their own container. Handing
+ *     the register screen a verifier bound to the login screen's div fails
+ *     with an opaque auth/invalid-app-credential.
+ *   - Leaving a screen and coming back mounts a *new* div with the same id.
+ *     The cached verifier still points at the old, detached one.
+ *
+ * So the cache is keyed on the container id and validated against the live
+ * element before it is trusted.
  */
 export function ensureRecaptcha(containerId: string): RecaptchaVerifier {
+  const element = document.getElementById(containerId);
+
+  const stale =
+    verifier !== null &&
+    (verifierContainerId !== containerId ||
+      verifierElement !== element ||
+      (element !== null && !element.isConnected));
+
+  if (stale) resetRecaptcha();
   if (verifier) return verifier;
+
   verifier = new RecaptchaVerifier(getAuthOrThrow(), containerId, { size: 'invisible' });
+  verifierContainerId = containerId;
+  verifierElement = element;
   return verifier;
 }
 
@@ -69,6 +95,8 @@ export function resetRecaptcha(): void {
     // Already torn down with the DOM node. Nothing to recover.
   }
   verifier = null;
+  verifierContainerId = null;
+  verifierElement = null;
 }
 
 /**

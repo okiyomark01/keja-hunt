@@ -14,6 +14,24 @@ describe('friendlyError', () => {
     expect(msg).not.toMatch(/auth\//);
   });
 
+  it('tells the operator about SMS region policy, not to "use your phone" — the phone IS what failed', () => {
+    const msg = friendlyError({
+      code: 'auth/operation-not-allowed',
+      message: 'Firebase: SMS unable to be sent until this region enabled by the app developer.',
+    });
+    expect(msg).toMatch(/SMS region policy/i);
+    expect(msg).not.toMatch(/use your phone number instead/i);
+  });
+
+  it('still reports a genuinely disabled provider for the same code', () => {
+    expect(friendlyError({ code: 'auth/operation-not-allowed', message: 'CONFIGURATION_NOT_FOUND' }))
+      .toMatch(/not enabled for this project/i);
+  });
+
+  it('explains a failed security check rather than showing the raw code', () => {
+    expect(friendlyError({ code: 'auth/invalid-app-credential' })).toMatch(/security check/i);
+  });
+
   it('explains an unauthorised domain', () => {
     expect(friendlyError({ code: 'auth/unauthorized-domain' })).toMatch(/authorised domains/i);
   });

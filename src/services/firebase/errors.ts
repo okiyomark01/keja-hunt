@@ -21,6 +21,11 @@ const MESSAGES: Record<string, string> = {
     'This account already exists with a different sign-in method. Use the one you signed up with.',
   'auth/network-request-failed': 'No connection. Check your internet and try again.',
   'auth/captcha-check-failed': 'Verification failed. Reload the page and try again.',
+  'auth/invalid-app-credential':
+    'The security check did not complete. Reload the page and try again.',
+  'auth/missing-app-credential':
+    'The security check did not run. Reload the page and try again.',
+  'auth/too-many-requests-phone': 'Too many codes requested for that number. Wait a while.',
   'permission-denied': 'You do not have permission to do that.',
   'unavailable': 'Cannot reach the server right now. Check your connection.',
   'not-found': 'That record no longer exists.',
@@ -32,6 +37,22 @@ interface CodedError { code?: string; message?: string }
 
 export function friendlyError(error: unknown, fallback = 'Something went wrong. Please try again.'): string {
   const e = error as CodedError;
+
+  /*
+   * auth/operation-not-allowed covers two unrelated situations, and telling a
+   * user to "use your phone number instead" when the phone number is the thing
+   * that failed sends them in a circle. Firebase distinguishes them only in
+   * the message text, so this does too.
+   *
+   * The region case is a real configuration gap rather than user error: SMS is
+   * refused for every number until the country is added to the project's
+   * allowlist.
+   */
+  if (e?.code === 'auth/operation-not-allowed' && /region/i.test(e.message ?? '')) {
+    return 'SMS is not enabled for this country on this project yet. ' +
+           'Add the country under Authentication → Settings → SMS region policy.';
+  }
+
   if (e?.code && MESSAGES[e.code]) return MESSAGES[e.code];
   // Firestore prefixes some codes with the service name.
   if (e?.code) {
