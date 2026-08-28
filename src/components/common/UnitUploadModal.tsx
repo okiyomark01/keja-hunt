@@ -1,4 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
+import {
+  saveUnit as saveUnitToFirestore, validateUnitDraft, type UnitDraft,
+} from '../../services/firebase/units';
+import { uploadUnitImage, uploadUnitVideo, MediaError } from '../../services/firebase/media';
+import { record as recordActivity, summarise } from '../../services/firebase/activity';
+import { friendlyError } from '../../services/firebase/errors';
 import { UnitStatusSelect } from './UnitStatusSelect';
 import { SelectDropdown } from './SelectDropdown';
 import { PropertyHouseUnit, HouseType } from '../../types';
@@ -64,7 +70,17 @@ export const UnitUploadModal: React.FC<UnitUploadModalProps> = ({
   defaultPropertyId = 'prop-1',
   onSaveUnit,
 }) => {
-  const { properties, addToast, houseTypes } = useApp();
+  const { properties, addToast, houseTypes, backendLive, currentUid, currentUser, userRole } = useApp();
+  /**
+   * The unit's id, fixed for the life of this dialog.
+   *
+   * Media uploads need a folder path before the unit document exists, and the
+   * id cannot be regenerated on re-render or one unit's photos end up
+   * scattered across several folders with nothing pointing at them.
+   */
+  const unitIdRef = useRef<string>(initialUnit?.id ?? `u-${Date.now()}`);
+  const [isSaving, setIsSaving] = useState(false);
+  const [videoProgress, setVideoProgress] = useState<number | null>(null);
 
   // Single site-wide source: whatever the admin has configured.
   const typeOptions: HouseType[] = bySize(
@@ -140,7 +156,48 @@ export const UnitUploadModal: React.FC<UnitUploadModalProps> = ({
     addToast('Image Added', `Photo added to unit gallery (${unitImages.length + 1}/12).`, 'success');
   };
 
-  const handleImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (backendLive) {
+      const files = Array.from(e.target.files ?? []) as File[];
+      e.target.value = '';
+      if (!files.length) return;
+
+      const room = 12 - unitImages.length;
+      if (room <= 0) {
+        addToast('Limit Reached', 'Unit already has 12 images attached (maximum allowed).', 'error');
+        return;
+      }
+
+      setIsSaving(true);
+      try {
+        const added: string[] = [];
+        for (const file of files.slice(0, room)) {
+          added.push(await uploadUnitImage(
+            selectedPropertyId, unitIdRef.current, file, unitImages.length + added.length
+          ));
+        }
+        setUnitImages(prev => [...prev, ...added]);
+        addToast(
+          'Images Uploaded',
+          files.length > room
+            ? `Added ${added.length} photos. Maximum limit is 12 images per unit.`
+            : `Successfully added ${added.length} unit photos.`,
+          files.length > room ? 'info' : 'success'
+        );
+      } catch (err) {
+        const message = err instanceof MediaError ? err.message : friendlyError(err);
+        addToast('Upload failed', message, 'error');
+      } finally {
+        setIsSaving(false);
+      }
+      return;
+    }
+
+    return handleLocalImageFileUpload(e);
+  };
+
+  /** Local prototype path: data URLs, capped by the browser's storage quota. */
+  const handleLocalImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
@@ -205,8 +262,9 @@ export const UnitUploadModal: React.FC<UnitUploadModalProps> = ({
     return true;
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     if (videoUrl) {
@@ -214,30 +272,45 @@ export const UnitUploadModal: React.FC<UnitUploadModalProps> = ({
       return;
     }
 
+    // Local prototype: an object URL, which dies with the page that made it.
+    // This is exactly the limitation Cloud Storage removes.
+    if (!backendLive) {
+      setIsInspectingVideo(true);
+      const objectUrl = URL.createObjectURL(file);
+      const videoElem = document.createElement('video');
+      videoElem.preload = 'metadata';
+      videoElem.src = objectUrl;
+      videoElem.onloadedmetadata = () => {
+        window.URL.revokeObjectURL(objectUrl);
+        const duration = Math.round(videoElem.duration);
+        setIsInspectingVideo(false);
+        validateAndSetVideo(duration > 120 ? '' : objectUrl, duration);
+      };
+      videoElem.onerror = () => {
+        setIsInspectingVideo(false);
+        addToast('Video Error', 'Could not parse video metadata.', 'error');
+      };
+      return;
+    }
+
     setIsInspectingVideo(true);
-
-    // Create object URL & inspect HTML5 video metadata
-    const objectUrl = URL.createObjectURL(file);
-    const videoElem = document.createElement('video');
-    videoElem.preload = 'metadata';
-    videoElem.src = objectUrl;
-
-    videoElem.onloadedmetadata = () => {
-      window.URL.revokeObjectURL(objectUrl);
-      const duration = Math.round(videoElem.duration);
+    setVideoProgress(0);
+    try {
+      // uploadUnitVideo reads the duration and rejects an over-long clip before
+      // uploading a single byte, so a rejected video costs no data bundle.
+      const uploaded = await uploadUnitVideo(
+        selectedPropertyId, unitIdRef.current, file, pct => setVideoProgress(pct)
+      );
+      validateAndSetVideo(uploaded.url, uploaded.durationSeconds);
+      addToast('Walkthrough uploaded', `${uploaded.durationSeconds}s video attached to this unit.`, 'success');
+    } catch (err) {
+      const message = err instanceof MediaError ? err.message : friendlyError(err);
+      setVideoError(message);
+      addToast('Video not uploaded', message, 'error');
+    } finally {
       setIsInspectingVideo(false);
-
-      if (duration > 120) {
-        validateAndSetVideo('', duration);
-      } else {
-        validateAndSetVideo(objectUrl, duration);
-      }
-    };
-
-    videoElem.onerror = () => {
-      setIsInspectingVideo(false);
-      addToast('Video Error', 'Could not parse video metadata.', 'error');
-    };
+      setVideoProgress(null);
+    }
   };
 
   const handleSelectDemoVideo = (demo: typeof SAMPLE_DEMO_VIDEOS[0]) => {
@@ -255,37 +328,92 @@ export const UnitUploadModal: React.FC<UnitUploadModalProps> = ({
     addToast('Video Removed', 'Unit video walkthrough removed.', 'info');
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    if (!unitNumber.trim()) {
-      addToast('Required Field', 'Please enter a valid Unit Number (e.g. Apt 304)', 'error');
-      return;
-    }
 
     if (videoError) {
       addToast('Fix Video Error', 'Please resolve the video duration error before saving.', 'error');
       return;
     }
 
-    const newUnit: PropertyHouseUnit = {
-      id: initialUnit ? initialUnit.id : `u-${Date.now()}`,
-      propertyId: selectedPropertyId,
+    const unitId = initialUnit ? initialUnit.id : unitIdRef.current;
+    const draft: UnitDraft = {
       unitNumber: unitNumber.trim(),
       houseType,
       rentKsh: Number(rentKsh),
       depositKsh: Number(depositKsh),
       floor: Number(floor),
       status,
-      tenantName: status === 'Occupied' ? tenantName : undefined,
-      tenantPhone: status === 'Occupied' ? tenantPhone : undefined,
-      unitImages: unitImages.length > 0 ? unitImages : undefined,
+      unitImages,
       unitVideoUrl: videoUrl || undefined,
       unitVideoDurationSeconds: videoUrl ? videoDuration : undefined,
+      tenantName: status === 'Occupied' ? tenantName : undefined,
+      tenantPhone: status === 'Occupied' ? tenantPhone : undefined,
     };
 
-    onSaveUnit(newUnit);
-    onClose();
+    const building = properties.find(p => p.id === selectedPropertyId);
+
+    // Same validator the service runs, so the form and the server agree on
+    // what a complete unit is.
+    const found = validateUnitDraft(draft, building?.houseDetails?.totalFloors);
+    if (found.length) {
+      addToast('Check the form', found[0].message, 'error');
+      return;
+    }
+
+    if (!backendLive) {
+      onSaveUnit({
+        id: unitId,
+        propertyId: selectedPropertyId,
+        unitNumber: draft.unitNumber,
+        houseType: draft.houseType,
+        rentKsh: draft.rentKsh,
+        depositKsh: draft.depositKsh,
+        floor: draft.floor,
+        status: draft.status,
+        tenantName: draft.tenantName,
+        tenantPhone: draft.tenantPhone,
+        unitImages: draft.unitImages,
+        unitVideoUrl: draft.unitVideoUrl,
+        unitVideoDurationSeconds: draft.unitVideoDurationSeconds,
+      });
+      onClose();
+      return;
+    }
+
+    if (!currentUid) {
+      addToast('Sign in first', 'You need to be signed in to save a unit.', 'error');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      await saveUnitToFirestore(
+        selectedPropertyId, unitId, draft, building?.houseDetails?.totalFloors
+      );
+
+      const actor = { uid: currentUid, name: currentUser.name, role: userRole };
+      await recordActivity(selectedPropertyId, actor, {
+        action: initialUnit ? 'unit_edited' : 'unit_added',
+        targetId: unitId,
+        summary: initialUnit
+          ? summarise.unitEdited(draft.unitNumber)
+          : summarise.unitAdded(draft.unitNumber),
+      });
+
+      addToast(
+        initialUnit ? 'Unit updated' : 'Unit added',
+        `${draft.unitNumber} saved with ${draft.unitImages.length} photo${draft.unitImages.length === 1 ? '' : 's'}` +
+        `${draft.unitVideoUrl ? ' and a walkthrough' : ''}.`,
+        'success'
+      );
+      onClose();
+    } catch (err) {
+      console.error('[keja-hunt] unit save failed:', err);
+      addToast('Could not save the unit', friendlyError(err), 'error');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   // The page behind the overlay must not scroll away under it.
@@ -681,12 +809,34 @@ export const UnitUploadModal: React.FC<UnitUploadModalProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold shadow-lg flex items-center gap-2 transition-all"
+                disabled={isSaving || isInspectingVideo}
+                className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-extrabold shadow-lg flex items-center gap-2 transition-all"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>{initialUnit ? 'Save Changes' : 'Save & Publish House Unit'}</span>
+                <span>
+                  {isSaving
+                    ? 'Saving…'
+                    : initialUnit ? 'Save Changes' : 'Save & Publish House Unit'}
+                </span>
               </button>
             </div>
+
+            {/* A 60MB walkthrough on Kenyan mobile data is not instant, and a
+                dialog that looks frozen reads as a broken one. */}
+            {videoProgress !== null && (
+              <div className="pt-2" role="status" aria-live="polite">
+                <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 mb-1">
+                  <span>Uploading walkthrough…</span>
+                  <span>{videoProgress}%</span>
+                </div>
+                <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-500 transition-all duration-200"
+                    style={{ width: `${videoProgress}%` }}
+                  />
+                </div>
+              </div>
+            )}
           </form>
         </motion.div>
       </div>
