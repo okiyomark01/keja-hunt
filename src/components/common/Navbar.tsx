@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import { dashboardPageForRole } from './BackBar';
 import { useTheme } from '../../context/ThemeContext';
 import {
@@ -53,6 +54,11 @@ export const Navbar: React.FC = () => {
     siteContent,
     currentUser
   } = useApp();
+
+  // Read directly rather than through AppContext: this is about the raw
+  // session state, not the app-level "is somebody signed in" the rest of the
+  // navbar uses.
+  const { status: authStatus, signOut: signOutIncomplete } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
   // The bar thins out over scrolled content and returns to a solid fill at the
@@ -305,8 +311,21 @@ export const Navbar: React.FC = () => {
             )}
           </button>
 
-          {/* User Profile Avatar with Dropdown or Sign In Button */}
-          {isLoggedIn ? (
+          {/* User Profile Avatar with Dropdown or Sign In Button.
+              While a session is authenticated but has no profile yet, App is
+              showing the completion screen and nothing else can be reached —
+              so offering "Login" there is a button that does nothing. The
+              honest option is to abandon the half-made account. */}
+          {authStatus === 'incomplete' ? (
+            <button
+              onClick={() => void signOutIncomplete()}
+              className="hidden sm:flex items-center gap-1.5 h-9 px-3 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
+              title="Abandon this sign-in"
+            >
+              <LogIn className="w-3.5 h-3.5 rotate-180" />
+              <span>Sign out</span>
+            </button>
+          ) : isLoggedIn ? (
             <div className="relative hidden sm:block" ref={userMenuRef}>
               <button
                 onClick={() => {
@@ -630,6 +649,14 @@ export const Navbar: React.FC = () => {
                   {userRole}
                 </span>
               </div>
+            ) : authStatus === 'incomplete' ? (
+              <button
+                onClick={() => { void signOutIncomplete(); setIsMobileMenuOpen(false); }}
+                className="mt-auto px-3 py-2.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <LogIn className="w-3.5 h-3.5 rotate-180" />
+                <span>Sign out</span>
+              </button>
             ) : (
               <button
                 onClick={() => {

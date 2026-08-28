@@ -123,10 +123,21 @@ export const RegisterPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Email Address</label>
+            <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+              Email Address
+              {completing && <span className="font-normal text-slate-400"> (optional)</span>}
+            </label>
             <input
               type="email"
-              required
+              /*
+               * Not required when completing a profile. Signing in by phone
+               * proves a number, not an email, and demanding one here left a
+               * phone-verified user unable to finish registering at all —
+               * the account exists, the form refuses to submit, and there is
+               * no way forward. Google sign-ins arrive with the field already
+               * filled from the provider.
+               */
+              required={!completing}
               placeholder="kevin.otieno@example.co.ke"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -164,12 +175,30 @@ export const RegisterPage: React.FC = () => {
           </button>
         </form>
 
-        <div className="text-center text-xs text-slate-400">
-          Already registered?{' '}
-          <button onClick={() => setActivePage('login')} className="text-emerald-600 font-bold underline">
-            Sign In Here
-          </button>
-        </div>
+        {/*
+          * While completing a profile the visitor is already authenticated, so
+          * "sign in here" is a dead end — App renders this screen for as long
+          * as the session has no profile, and sending them to the login page
+          * just renders this again. The only useful escape is to sign out.
+          */}
+        {completing ? (
+          <div className="text-center text-xs text-slate-400">
+            Not you?{' '}
+            <button
+              onClick={() => void auth.signOut()}
+              className="text-emerald-600 font-bold underline"
+            >
+              Sign out
+            </button>
+          </div>
+        ) : (
+          <div className="text-center text-xs text-slate-400">
+            Already registered?{' '}
+            <button onClick={() => setActivePage('login')} className="text-emerald-600 font-bold underline">
+              Sign In Here
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
