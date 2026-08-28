@@ -274,6 +274,24 @@ export async function createBuilding(draft: BuildingDraft, actor: Actor): Promis
     ...totals,
     managedBy: draft.managedBy,
 
+    /**
+     * The contact card shown on listings, denormalised from the actor.
+     *
+     * This is what lets a logged-out house hunter see who manages a building
+     * without being able to read the users collection, which the rules keep
+     * behind sign-in.
+     */
+    caretaker: isCaretaker ? {
+      id: actor.uid, name: actor.name, phone: '', whatsapp: '',
+      avatar: PLACEHOLDER_AVATAR, rating: 0, reviewsCount: 0, propertiesManaged: 1,
+      verified: false, joinedYear: String(new Date().getFullYear()), responseTime: '—',
+    } : null,
+    landlord: isCaretaker ? null : {
+      id: actor.uid, name: actor.name, avatar: PLACEHOLDER_AVATAR,
+      verified: false, propertiesListed: 1, rating: 0,
+      joinedYear: String(new Date().getFullYear()),
+    },
+
     // Ownership — derived from the actor, never submitted.
     landlordId: isCaretaker ? null : actor.uid,
     caretakerIds: isCaretaker ? [actor.uid] : [],
@@ -374,8 +392,70 @@ export async function deleteBuilding(propertyId: string): Promise<void> {
   await deleteDoc(propRef(propertyId));
 }
 
-const toProperty = (id: string, data: Record<string, unknown>): Property =>
-  ({ id, ...data } as unknown as Property);
+/**
+ * A Firestore document to the `Property` shape the components expect.
+ *
+ * The important part is `caretaker` and `landlord`. `Property` declares them
+ * required and twenty-odd components read `property.caretaker.avatar` straight
+ * out, but a Firestore building stores authority as `landlordId` and
+ * `caretakerIds` — ids, not display cards. A building can also legitimately
+ * have no caretaker assigned yet, and a caretaker-created one has no landlord
+ * account at all until the claim is confirmed.
+ *
+ * So the contact cards are denormalised onto the document when it is written,
+ * and filled in with placeholders here when they are missing. Doing it in this
+ * one function is what keeps every consuming component unchanged — the
+ * alternative was optional chaining in twenty files and a different empty state
+ * in each.
+ */
+const PLACEHOLDER_AVATAR =
+  'https://images.unsplash.com/photo-1633332755192-727a05c4013d?auto=format&fit=crop&w=200&q=80';
+
+const toProperty = (id: string, data: Record<string, unknown>): Property => {
+  const d = data as Partial<Property> & Record<string, unknown>;
+
+  const caretaker: Property['caretaker'] = d.caretaker ?? {
+    id: (d.caretakerIds as string[] | undefined)?.[0] ?? 'unassigned',
+    name: 'No caretaker assigned',
+    phone: '',
+    whatsapp: '',
+    avatar: PLACEHOLDER_AVATAR,
+    rating: 0,
+    reviewsCount: 0,
+    propertiesManaged: 0,
+    verified: false,
+    joinedYear: '',
+    responseTime: '—',
+  };
+
+  const claim = d.landlordClaim as { name?: string; phone?: string } | null | undefined;
+  const landlord: Property['landlord'] = d.landlord ?? {
+    id: (d.landlordId as string | undefined) ?? 'unclaimed',
+    // A caretaker-created block names its landlord before that person has an
+    // account; showing that name is better than showing nothing.
+    name: claim?.name || 'Owner',
+    phone: claim?.phone,
+    avatar: PLACEHOLDER_AVATAR,
+    verified: false,
+    propertiesListed: 0,
+    rating: 0,
+    joinedYear: '',
+  };
+
+  return {
+    ...(d as unknown as Property),
+    id,
+    caretaker,
+    landlord,
+    // Timestamps come back as Firestore Timestamps; the app formats strings.
+    createdAt: typeof d.createdAt === 'string'
+      ? d.createdAt
+      : (d.createdAt as { toDate?: () => Date } | undefined)?.toDate?.().toISOString()
+        ?? new Date().toISOString(),
+    amenities: d.amenities ?? [],
+    images: d.images ?? [],
+  };
+};
 
 /** Public browse. The rules also enforce this; the filter is what makes the query legal. */
 export async function listPublicBuildings(max = 60): Promise<Property[]> {

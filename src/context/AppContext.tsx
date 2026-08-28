@@ -234,6 +234,9 @@ const READ_NOTIFICATIONS_KEY = 'keja-hunt_read_notifications';
 /** How many past searches keep producing alerts. */
 const SEARCH_MEMORY_LIMIT = 5;
 
+/** Ceiling on live unit listeners, so a large portfolio cannot open dozens. */
+const MAX_WATCHED_BUILDINGS = 12;
+
 /** A house type this visitor searched, and when — the cutoff for "new". */
 interface HouseTypeSearch {
   type: HouseType;
@@ -403,7 +406,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
    * can be data URLs, are deliberately not stored with it.
    */
   const [properties, setProperties] = useState<Property[]>(
-    () => loadList(PROPERTIES_KEY, PROPERTIES)
+    // With a backend the catalogue is whatever Firestore holds, so it starts
+    // empty and the subscription fills it. Seeding from the mock list first
+    // would show listings that do not exist, and — because the default
+    // selection is a mock id — would make the app subscribe to a building the
+    // server has never heard of.
+    () => (isFirebaseConfigured ? [] : loadList(PROPERTIES_KEY, PROPERTIES))
   );
 
   /**
@@ -425,7 +433,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
    * in the others until a reload — and gone entirely after one.
    */
   const [unitsMap, setUnitsMap] = useState<Record<string, PropertyHouseUnit[]>>(
-    () => loadUnits(loadList(PROPERTIES_KEY, PROPERTIES))
+    () => (isFirebaseConfigured ? {} : loadUnits(loadList(PROPERTIES_KEY, PROPERTIES)))
   );
 
   const persistUnits = (map: Record<string, PropertyHouseUnit[]>) => {
@@ -484,7 +492,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       [propertyId]: (prev[propertyId] || []).map(u => (u.id === unitId ? { ...u, status } : u)),
     }));
   };
-  const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>('prop-1');
+  const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(
+    // 'prop-1' is a mock id. With a backend nothing is selected until the
+    // catalogue has loaded and the visitor picks something.
+    isFirebaseConfigured ? null : 'prop-1'
+  );
   /**
    * With a backend the catalogue comes from Firestore and replaces the seeded
    * one entirely.
@@ -528,12 +540,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
    * blocks with a couple of dozen units each, and holding a listener on every
    * one of them would be hundreds of reads for data nobody is looking at.
    */
+  const managedIds = useMemo(() => {
+    const uid = auth.fbUser?.uid;
+    if (!uid) return [] as string[];
+    return properties
+      .filter(p => p.landlordId === uid || (p.caretakerIds ?? []).includes(uid))
+      .map(p => p.id);
+  }, [properties, auth.fbUser?.uid]);
+
+  /**
+   * Units for the buildings currently worth watching.
+   *
+   * Two sources, because the app selects buildings in two different places:
+   * the details page drives `selectedPropertyId` here, while each dashboard
+   * keeps its own local selection and never reports it upward. Rather than
+   * make three dashboards publish their state, this subscribes to everything
+   * the signed-in person manages — a handful of blocks — plus whichever public
+   * one is open.
+   *
+   * Capped, because a large portfolio would otherwise open a listener per
+   * building and read every unit in it on load.
+   */
+  const watchedIds = useMemo(() => {
+    const ids = new Set(managedIds.slice(0, MAX_WATCHED_BUILDINGS));
+    if (selectedPropertyId && properties.some(p => p.id === selectedPropertyId)) {
+      ids.add(selectedPropertyId);
+    }
+    return Array.from(ids);
+  }, [managedIds, selectedPropertyId, properties]);
+
+  // Joined into a string so the effect compares by value: a new array with the
+  // same ids would otherwise tear down and rebuild every listener each render.
+  const watchedKey = watchedIds.join(',');
+
   useEffect(() => {
-    if (!backendLive || !selectedPropertyId) return;
-    return watchUnits(selectedPropertyId, units => {
-      setUnitsMap(prev => ({ ...prev, [selectedPropertyId]: units }));
-    });
-  }, [backendLive, selectedPropertyId]);
+    if (!backendLive || !watchedKey) return;
+    const unsubs = watchedKey.split(',').map(id =>
+      watchUnits(id, units => setUnitsMap(prev => ({ ...prev, [id]: units })))
+    );
+    return () => unsubs.forEach(fn => fn());
+  }, [backendLive, watchedKey]);
 
   const [localRole, setLocalRole] = useState<UserRole>('tenant');
   const [localIsLoggedIn, setLocalIsLoggedIn] = useState<boolean>(false);

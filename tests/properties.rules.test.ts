@@ -5,7 +5,7 @@
  */
 import { describe, it, beforeAll, afterAll, beforeEach, expect } from 'vitest';
 import { assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, orderBy } from 'firebase/firestore';
 import {
   makeTestEnv, seed, buildingDoc,
   TENANT, LANDLORD, LANDLORD_2, CARETAKER, CARETAKER_2, ADMIN, SUSPENDED,
@@ -268,5 +268,31 @@ describe('activity trail', () => {
     await assertFails(updateDoc(
       doc(as(ADMIN), 'properties', 'bld-1', 'activity', 'a7'), { summary: 'Adjusted' }
     ));
+  });
+});
+
+/**
+ * Listing is a different operation from getting, and the app uses a query
+ * rather than a document read to fill a building's unit list. A rule can allow
+ * `get` and refuse `list`, so this needs its own coverage — the browser found
+ * exactly that gap.
+ */
+describe('units: listing (queries, not single reads)', () => {
+  it('lets an anonymous visitor list the units of a public building', async () => {
+    await assertSucceeds(getDocs(query(
+      collection(anon(), 'properties', 'bld-1', 'units'), orderBy('floor'), orderBy('unitNumber')
+    )));
+  });
+
+  it('lets the managing caretaker list units', async () => {
+    await assertSucceeds(getDocs(collection(as(CARETAKER), 'properties', 'bld-1', 'units')));
+  });
+
+  it('refuses listing units of a hidden building', async () => {
+    await assertFails(getDocs(collection(anon(), 'properties', 'bld-suspended', 'units')));
+  });
+
+  it('returns nothing rather than erroring for a building that does not exist', async () => {
+    await assertFails(getDocs(collection(anon(), 'properties', 'no-such-building', 'units')));
   });
 });

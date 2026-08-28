@@ -22,10 +22,35 @@ import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from 'recha
 type LandlordTab = 'buildingView' | 'overview' | 'portfolio' | 'caretakers' | 'tenants';
 
 export const LandlordDashboard: React.FC = () => {
-  const { setActivePage, addToast, properties, currentUser, unitsMap, saveUnit, backendLive } = useApp();
+  const { setActivePage, addToast, properties, currentUser, unitsMap, saveUnit, backendLive,
+          setSelectedPropertyId: selectPropertyGlobally } = useApp();
 
   const [activeTab, setActiveTab] = useState<LandlordTab>('buildingView');
+  // 'prop-1' is a mock id and does not exist once there is a backend, so the
+  // selection falls back to the first building actually in the catalogue.
   const [selectedPropertyId, setSelectedPropertyId] = useState<string>('prop-1');
+
+  useEffect(() => {
+    if (properties.length && !properties.some(p => p.id === selectedPropertyId)) {
+      setSelectedPropertyId(properties[0].id);
+    }
+  }, [properties, selectedPropertyId]);
+
+  /**
+   * Mirrors the local selection into the app-wide one.
+   *
+   * This dashboard tracks which building is open in its own state and never
+   * told the rest of the app, which was fine when every building came from the
+   * mock catalogue and its units were already in memory. With a backend the
+   * units are fetched per building, and the fetch keys off the app-wide
+   * selection — so without this the dashboard shows a building and none of its
+   * units.
+   */
+  useEffect(() => {
+    if (selectedPropertyId && selectedPropertyId !== 'all') {
+      selectPropertyGlobally(selectedPropertyId);
+    }
+  }, [selectedPropertyId, selectPropertyGlobally]);
   const [buildingSubTab, setBuildingSubTab] = useState<'units' | 'inventory' | 'details'>('units');
 
   // Changing tab here never changes `activePage`, so App's scroll reset does

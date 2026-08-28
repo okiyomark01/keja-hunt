@@ -38,9 +38,9 @@ service cloud.firestore {
 
     // ---- building authority ----------------------------------------------
 
-    function propData(pid) {
-      return get(/databases/$(database)/documents/properties/$(pid)).data;
-    }
+    function propPath(pid) { return /databases/$(database)/documents/properties/$(pid); }
+    function propExists(pid) { return exists(propPath(pid)); }
+    function propData(pid)   { return get(propPath(pid)).data; }
     function isLandlordOf(d)  { return isActive() && d.landlordId == uid(); }
     function isCaretakerOf(d) { return isActive() && uid() in d.caretakerIds; }
     function canManage(d)     { return isLandlordOf(d) || isCaretakerOf(d) || isAdmin(); }
@@ -146,15 +146,20 @@ service cloud.firestore {
       match /units/{unitId} {
         // Public, because the details page lists what is vacant and at what
         // rent. Tenant identity is NOT here — see the private subcollection.
-        allow read: if propData(propertyId).publiclyVisible == true
-                    || canManage(propData(propertyId));
-        allow write: if canManage(propData(propertyId));
+        // The parent existence check must come first: get() on a missing
+        // document returns null, and reading a field off it raises a rules
+        // evaluation error rather than a clean denial — which reaches the
+        // client as an opaque failure instead of an empty result.
+        allow read: if propExists(propertyId)
+                    && (propData(propertyId).publiclyVisible == true
+                        || canManage(propData(propertyId)));
+        allow write: if propExists(propertyId) && canManage(propData(propertyId));
 
         // Tenant name, phone and lease dates. Readable only by the people who
         // manage the building, so a house hunter browsing vacancies can never
         // read the current occupant's phone number.
         match /private/{docId} {
-          allow read, write: if canManage(propData(propertyId));
+          allow read, write: if propExists(propertyId) && canManage(propData(propertyId));
         }
       }
 
@@ -163,11 +168,12 @@ service cloud.firestore {
       match /activity/{entryId} {
         // The landlord audits their caretakers; a caretaker sees their own
         // building's history.
-        allow read: if canManage(propData(propertyId));
+        allow read: if propExists(propertyId) && canManage(propData(propertyId));
 
         // actorId is pinned to the caller, so an entry cannot be attributed to
         // someone else.
-        allow create: if canManage(propData(propertyId))
+        allow create: if propExists(propertyId)
+          && canManage(propData(propertyId))
           && request.resource.data.actorId == uid()
           && request.resource.data.propertyId == propertyId;
 
