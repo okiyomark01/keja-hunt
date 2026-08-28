@@ -1,0 +1,180 @@
+rules_version = '2';
+
+// keja-hunt security model.
+//
+// The governing idea: a user's `role` decides which dashboard they see, and
+// nothing else. Authority to change a building is read off the building
+// itself — `landlordId` and `caretakerIds` — so a caretaker attached to
+// Building A cannot touch Building B even though they hold the caretaker role
+// everywhere. This is why self-selected roles at registration are safe.
+//
+// Suspension is enforced here rather than by disabling the auth account: every
+// write path calls isActive(), so a suspended user keeps read access and their
+// dashboard, and loses the ability to change anything.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- identity helpers -------------------------------------------------
+
+    function signedIn()  { return request.auth != null; }
+    function uid()       { return request.auth.uid; }
+    function userPath(u) { return /databases/$(database)/documents/users/$(u); }
+
+    // A user who has authenticated but not yet completed their profile has no
+    // document, so every isActive() check below is false for them. That is
+    // deliberate: you cannot act until we know who you are.
+    function userExists() { return signedIn() && exists(userPath(uid())); }
+    function me()         { return get(userPath(uid())).data; }
+    function isActive()   { return userExists() && me().status == 'active'; }
+    function isAdmin()    { return isActive() && me().role == 'admin'; }
+    function myRole()     { return me().role; }
+
+    // diff/affectedKeys is the reliable way to pin down which fields a write
+    // touched; comparing values field by field misses additions.
+    function onlyChanged(allowed) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowed);
+    }
+
+    // ---- building authority ----------------------------------------------
+
+    function propData(pid) {
+      return get(/databases/$(database)/documents/properties/$(pid)).data;
+    }
+    function isLandlordOf(d)  { return isActive() && d.landlordId == uid(); }
+    function isCaretakerOf(d) { return isActive() && uid() in d.caretakerIds; }
+    function canManage(d)     { return isLandlordOf(d) || isCaretakerOf(d) || isAdmin(); }
+
+    // ---- users ------------------------------------------------------------
+
+    match /users/{userId} {
+      // Caretaker and landlord contact details appear on listings, so profiles
+      // are not private between members. Anonymous visitors get nothing: they
+      // see names and photos denormalised onto the building document instead,
+      // which stops the user directory being enumerable.
+      allow read: if signedIn();
+
+      // A user creates only their own record, only as tenant/landlord/caretaker,
+      // never as admin, never pre-verified, never pre-suspended. The first admin
+      // is promoted by hand in the Firebase console.
+      allow create: if signedIn()
+        && uid() == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.role in ['tenant', 'landlord', 'caretaker']
+        && request.resource.data.status == 'active'
+        && request.resource.data.verified == false
+        && request.resource.data.suspendedReason == null
+        && request.resource.data.suspendedAt == null
+        && request.resource.data.suspendedBy == null;
+
+      // The owner edits their own details and nothing else. role, verified,
+      // status, uid and createdAt are absent from the allow-list, so a write
+      // touching any of them is rejected — this is what makes the role
+      // trustworthy enough to build permissions on.
+      allow update: if isAdmin()
+        || (uid() == userId
+            && isActive()
+            && onlyChanged(['name', 'email', 'phone', 'photoURL', 'updatedAt']));
+
+      // Accounts are suspended, never deleted, so the activity trail keeps its
+      // subjects and a suspended landlord cannot erase themselves.
+      allow delete: if false;
+    }
+
+    // ---- properties (buildings) -------------------------------------------
+
+    match /properties/{propertyId} {
+
+      // publiclyVisible is denormalised from the owner's account status, since
+      // a query cannot filter on a field in another document. Suspending an
+      // owner flips it false and the listing leaves public browse.
+      allow get: if resource.data.publiclyVisible == true
+                 || canManage(resource.data);
+      allow list: if resource.data.publiclyVisible == true
+                  || canManage(resource.data);
+
+      // A landlord creates buildings they own. A caretaker may also create one,
+      // but must name the landlord, is added to caretakerIds, and the building
+      // is flagged for admin review. Neither may award themselves the verified
+      // badge or a hot slot.
+      allow create: if isActive()
+        && request.resource.data.createdBy == uid()
+        && request.resource.data.verified == false
+        && request.resource.data.hot == false
+        && (
+             (myRole() == 'landlord'
+               && request.resource.data.landlordId == uid()
+               && request.resource.data.reviewStatus == 'ok')
+          || (myRole() == 'caretaker'
+               && uid() in request.resource.data.caretakerIds
+               && request.resource.data.landlordClaim != null
+               && request.resource.data.reviewStatus == 'pending_review')
+          || isAdmin()
+        );
+
+      // A landlord edits the listing and assigns caretakers. A caretaker edits
+      // the listing but may NOT change caretakerIds — only the owner decides
+      // who manages the block. Neither can touch the trust fields.
+      allow update: if isAdmin()
+        || (isLandlordOf(resource.data) && onlyChanged([
+              'title', 'buildingName', 'description', 'type',
+              'location', 'priceKsh', 'depositKsh', 'serviceChargeKsh',
+              'bedrooms', 'bathrooms', 'squareMeters',
+              'waterSupply', 'electricityMeter', 'amenities',
+              'houseDetails', 'unitLayout',
+              'images', 'buildingExteriorImage', 'videoTourUrl',
+              'unitInventory', 'totalUnitsInBuilding', 'availableUnitsCount',
+              'managedBy', 'caretakerIds', 'updatedAt'
+            ]))
+        || (isCaretakerOf(resource.data) && onlyChanged([
+              'title', 'buildingName', 'description', 'type',
+              'location', 'priceKsh', 'depositKsh', 'serviceChargeKsh',
+              'bedrooms', 'bathrooms', 'squareMeters',
+              'waterSupply', 'electricityMeter', 'amenities',
+              'houseDetails', 'unitLayout',
+              'images', 'buildingExteriorImage', 'videoTourUrl',
+              'unitInventory', 'totalUnitsInBuilding', 'availableUnitsCount',
+              'managedBy', 'updatedAt'
+            ]));
+
+      // A caretaker cannot delete a building they do not own, even one they
+      // created — deleting it would take the landlord's listing with it.
+      allow delete: if isAdmin() || isLandlordOf(resource.data);
+
+      // ---- units ----------------------------------------------------------
+
+      match /units/{unitId} {
+        // Public, because the details page lists what is vacant and at what
+        // rent. Tenant identity is NOT here — see the private subcollection.
+        allow read: if propData(propertyId).publiclyVisible == true
+                    || canManage(propData(propertyId));
+        allow write: if canManage(propData(propertyId));
+
+        // Tenant name, phone and lease dates. Readable only by the people who
+        // manage the building, so a house hunter browsing vacancies can never
+        // read the current occupant's phone number.
+        match /private/{docId} {
+          allow read, write: if canManage(propData(propertyId));
+        }
+      }
+
+      // ---- activity trail --------------------------------------------------
+
+      match /activity/{entryId} {
+        // The landlord audits their caretakers; a caretaker sees their own
+        // building's history.
+        allow read: if canManage(propData(propertyId));
+
+        // actorId is pinned to the caller, so an entry cannot be attributed to
+        // someone else.
+        allow create: if canManage(propData(propertyId))
+          && request.resource.data.actorId == uid()
+          && request.resource.data.propertyId == propertyId;
+
+        // Append-only for everyone, admins included. A caretaker cannot erase
+        // their tracks and an admin cannot quietly rewrite them.
+        allow update, delete: if false;
+      }
+    }
+  }
+}

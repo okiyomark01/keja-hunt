@@ -1,0 +1,48 @@
+rules_version = '2';
+
+// Media limits are enforced in three places that must agree: the upload form,
+// the service layer, and here. Only this one cannot be bypassed.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn()  { return request.auth != null; }
+    function uid()       { return request.auth.uid; }
+    function isImage()   { return request.resource.contentType.matches('image/.*'); }
+    function isVideo()   { return request.resource.contentType.matches('video/.*'); }
+    function under(mb)   { return request.resource.size < mb * 1024 * 1024; }
+
+    // Publicly readable: avatars appear on listing cards that logged-out
+    // visitors see. Writable only by their owner.
+    match /avatars/{userId}/{fileName} {
+      allow read: if true;
+      allow write: if signedIn() && uid() == userId && isImage() && under(2);
+    }
+
+    // Building and unit media. Read is public because listings are public.
+    //
+    // Write authority cannot be checked here the way it is in Firestore —
+    // Storage rules cannot read Firestore, so they cannot know who manages a
+    // building. Any signed-in, size- and type-valid upload is accepted; the
+    // path is then attached to a building through a Firestore write, which IS
+    // membership-checked. An outsider can therefore burn storage quota but
+    // cannot make an orphaned file appear on anyone's listing.
+    match /properties/{propertyId}/{allPaths=**} {
+      allow read: if true;
+      allow write: if signedIn() && isImage() && under(5);
+    }
+
+    match /units/{propertyId}/{unitId}/images/{fileName} {
+      allow read: if true;
+      allow write: if signedIn() && isImage() && under(5);
+    }
+
+    // One walkthrough per unit, capped at 120 seconds. Duration is not
+    // inspectable here — it is checked client-side before upload and stored
+    // alongside the URL — so this cap is on bytes, which bounds the damage.
+    match /units/{propertyId}/{unitId}/video/{fileName} {
+      allow read: if true;
+      allow write: if signedIn() && isVideo() && under(60);
+    }
+  }
+}

@@ -1,0 +1,162 @@
+/**
+ * Super-admin operations.
+ *
+ * Kept apart from users.ts because the rules accept these only from an admin.
+ * A tenant's profile screen has no reason to import a function it can never
+ * successfully call, and separating them makes the privileged surface easy to
+ * audit: it is this file.
+ */
+import {
+  collection, doc, getDocs, query, where, writeBatch, serverTimestamp, orderBy, limit as fsLimit,
+} from 'firebase/firestore';
+import type { UserRole, Property } from '../../types';
+import type { UserDoc } from '../../types/backend';
+import { getDbOrThrow } from './app';
+
+const usersCol = () => collection(getDbOrThrow(), 'users');
+const propsCol = () => collection(getDbOrThrow(), 'properties');
+
+/**
+ * Firestore batches cap at 500 operations. Suspending an owner touches one
+ * user document plus one per building they are attached to, so a very large
+ * portfolio has to be committed in chunks rather than rejected outright.
+ */
+const BATCH_LIMIT = 450;
+
+export async function listUsers(max = 200): Promise<UserDoc[]> {
+  const snap = await getDocs(query(usersCol(), orderBy('createdAt', 'desc'), fsLimit(max)));
+  return snap.docs.map(d => d.data() as UserDoc);
+}
+
+export async function findUsersByRole(role: UserRole): Promise<UserDoc[]> {
+  const snap = await getDocs(query(usersCol(), where('role', '==', role)));
+  return snap.docs.map(d => d.data() as UserDoc);
+}
+
+export async function setUserRole(uid: string, role: UserRole): Promise<void> {
+  const batch = writeBatch(getDbOrThrow());
+  batch.update(doc(usersCol(), uid), { role, updatedAt: serverTimestamp() });
+  await batch.commit();
+}
+
+export async function setUserVerified(uid: string, verified: boolean): Promise<void> {
+  const batch = writeBatch(getDbOrThrow());
+  batch.update(doc(usersCol(), uid), { verified, updatedAt: serverTimestamp() });
+  await batch.commit();
+}
+
+/**
+ * Buildings the user owns, plus buildings they caretake.
+ *
+ * The caretaker rows carry their whole `caretakerIds` array, not just the id.
+ * A batch cannot read, so detaching one caretaker means writing the full
+ * remaining list, and that list has to come from the same query that found the
+ * building — otherwise the write is computed from nothing and clears everyone.
+ */
+async function buildingsTouchedBy(uid: string): Promise<{
+  owned: string[];
+  caretaken: { id: string; caretakerIds: string[] }[];
+}> {
+  const [owned, caretaken] = await Promise.all([
+    getDocs(query(propsCol(), where('landlordId', '==', uid))),
+    getDocs(query(propsCol(), where('caretakerIds', 'array-contains', uid))),
+  ]);
+  return {
+    owned: owned.docs.map(d => d.id),
+    caretaken: caretaken.docs.map(d => ({
+      id: d.id,
+      caretakerIds: (d.data().caretakerIds as string[] | undefined) ?? [],
+    })),
+  };
+}
+
+async function commitInChunks(ops: ((batch: ReturnType<typeof writeBatch>) => void)[]): Promise<void> {
+  for (let i = 0; i < ops.length; i += BATCH_LIMIT) {
+    const batch = writeBatch(getDbOrThrow());
+    ops.slice(i, i + BATCH_LIMIT).forEach(op => op(batch));
+    await batch.commit();
+  }
+}
+
+/**
+ * Suspends a landlord or caretaker. Three effects, all in one pass:
+ *
+ *   1. the account is flagged, and every write rule rejects them from here on;
+ *   2. buildings they own drop out of public browse;
+ *   3. they are detached from every building they caretake, so a landlord is
+ *      not left with a manager who can no longer act.
+ *
+ * Sign-in is deliberately untouched. Disabling the auth account needs the
+ * Admin SDK and therefore Cloud Functions; a suspended user keeps read access
+ * and sees their dashboard with the reason, which is both cheaper and kinder.
+ */
+export async function suspendUser(uid: string, adminUid: string, reason: string): Promise<void> {
+  if (!reason.trim()) throw new Error('A suspension needs a reason the user can read.');
+  const { owned, caretaken } = await buildingsTouchedBy(uid);
+
+  const ops: ((b: ReturnType<typeof writeBatch>) => void)[] = [
+    b => b.update(doc(usersCol(), uid), {
+      status: 'suspended',
+      suspendedReason: reason.trim(),
+      suspendedAt: serverTimestamp(),
+      suspendedBy: adminUid,
+      updatedAt: serverTimestamp(),
+    }),
+    ...owned.map(pid => (b: ReturnType<typeof writeBatch>) =>
+      b.update(doc(propsCol(), pid), { publiclyVisible: false, updatedAt: serverTimestamp() })),
+    // Only this caretaker is removed; everyone else on the block stays.
+    ...caretaken.map(row => (b: ReturnType<typeof writeBatch>) =>
+      b.update(doc(propsCol(), row.id), {
+        caretakerIds: row.caretakerIds.filter(id => id !== uid),
+        updatedAt: serverTimestamp(),
+      })),
+  ];
+
+  await commitInChunks(ops);
+}
+
+/**
+ * Reinstates an account: writes are allowed again and owned listings return to
+ * public browse.
+ *
+ * Caretaker attachments are NOT restored. The landlord removed nobody — the
+ * suspension did — so re-attaching silently would put a manager back on a
+ * building without its owner deciding to. They re-assign deliberately.
+ */
+export async function reinstateUser(uid: string): Promise<void> {
+  const { owned } = await buildingsTouchedBy(uid);
+
+  const ops: ((b: ReturnType<typeof writeBatch>) => void)[] = [
+    b => b.update(doc(usersCol(), uid), {
+      status: 'active',
+      suspendedReason: null,
+      suspendedAt: null,
+      suspendedBy: null,
+      updatedAt: serverTimestamp(),
+    }),
+    ...owned.map(pid => (b: ReturnType<typeof writeBatch>) =>
+      b.update(doc(propsCol(), pid), { publiclyVisible: true, updatedAt: serverTimestamp() })),
+  ];
+
+  await commitInChunks(ops);
+}
+
+/** Clears a caretaker-created building's review flag, or takes it down. */
+export async function resolveReview(propertyId: string, decision: 'approve' | 'remove'): Promise<void> {
+  const batch = writeBatch(getDbOrThrow());
+  if (decision === 'approve') {
+    batch.update(doc(propsCol(), propertyId), { reviewStatus: 'ok', updatedAt: serverTimestamp() });
+  } else {
+    batch.update(doc(propsCol(), propertyId), { publiclyVisible: false, updatedAt: serverTimestamp() });
+  }
+  await batch.commit();
+}
+
+/** The verified badge on a listing. Admin's to grant — the create rule forbids self-award. */
+export async function setBuildingVerified(propertyId: string, verified: boolean): Promise<void> {
+  const batch = writeBatch(getDbOrThrow());
+  batch.update(doc(propsCol(), propertyId), { verified, updatedAt: serverTimestamp() });
+  await batch.commit();
+}
+
+export type { Property };

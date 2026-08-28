@@ -207,6 +207,30 @@ export interface Property {
   managedBy?: 'On-Site Caretaker' | 'Landlord Directly' | 'Property Management Agent';
   managementNotes?: string;
   createdAt: string;
+
+  // --- Ownership and trust -------------------------------------------------
+  // Added with the Firebase backend. These are what the security rules read:
+  // authority over a building comes from these fields, never from the actor's
+  // role, so a caretaker on one block cannot touch another. Optional because
+  // the seeded mock catalogue predates them.
+
+  /** uid of the owning landlord. Null while a caretaker-created block is unclaimed. */
+  landlordId?: string | null;
+  /** uids allowed to manage this building. Only the landlord or an admin edits this. */
+  caretakerIds?: string[];
+  /** uid of whoever added it — may be a caretaker. */
+  createdBy?: string;
+  /** The landlord's details as typed by a caretaker who added the block. */
+  landlordClaim?: { name: string; phone: string; email: string | null; confirmedByUid?: string | null } | null;
+  /** Caretaker-created blocks start 'pending_review' and an admin clears them. */
+  reviewStatus?: 'ok' | 'pending_review';
+  /**
+   * Denormalised from the owner's account status, because Firestore cannot
+   * filter a query on a field in another document. Suspending an owner flips
+   * this false and the listing drops out of public browse.
+   */
+  publiclyVisible?: boolean;
+  updatedAt?: string;
 }
 
 export type HotRequestStatus = 'pending' | 'approved' | 'rejected';

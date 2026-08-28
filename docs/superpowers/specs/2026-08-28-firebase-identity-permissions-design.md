@@ -250,3 +250,127 @@ No Firebase project exists yet. Before implementation begins:
 8. Add your own uid to `users/` by hand with `role: 'admin'` after your first sign-in — the rules forbid creating an admin from the client.
 
 **Cost note.** Blaze is pay-as-you-go with the free tier intact, so the practical bill is SMS: roughly $0.01–0.05 per message depending on carrier. Set a budget alert in Google Cloud Billing. Firebase's phone-auth abuse protection is on by default; leave it on.
+
+---
+
+# Addendum — Slice 2 folded in: buildings, units and media
+
+**Added:** 2026-08-28, after the slicing above was approved.
+
+The operator asked for the backend to be completed rather than stopped at
+identity, and added a requirement not in the original design: a definitive
+inventory of what a landlord or caretaker must enter to set up a building and a
+unit, and a marking of what each field feeds on the landing page versus the
+details page. Slice 2 is therefore implemented alongside slice 1, and the
+caretaker-assignment path described earlier is now real.
+
+## Why the entry inventory was needed
+
+`AddBuildingModal` collected fifteen fields and fabricated the rest. Read from
+the code as it stood:
+
+| Field | What the form did |
+|---|---|
+| `caretaker` | Hardcoded "Samuel Ochieng" on every building ever created |
+| `landlord` | Hardcoded "Kariuki Heights Ltd" on every building |
+| `location.coordinates` | `{ lat: -1.2921, lng: 36.8219 }` — the CBD, for every block in Nairobi |
+| `bedrooms` / `bathrooms` / `squareMeters` | Fixed at 1 / 1 / 65 |
+| `amenities` | All five written unconditionally, ignoring the form's own five checkboxes |
+| `verified` | `true`, awarded by the form to itself |
+| `description` | Generated from a sentence template |
+| `nearbyLandmarks` | Two invented entries |
+
+Every one of these is now entered, derived from what was entered, or set by an
+admin. `validateBuildingDraft()` in `services/firebase/properties.ts` is the
+enforcement point, and it returns all problems at once rather than the first, so
+a long form is corrected in one pass.
+
+## The display map
+
+`src/data/propertyFieldMap.ts` is the single source of truth, marking each field
+with `surfaces: ('card' | 'details' | 'unit' | 'admin' | 'none')[]`, whether it
+is `required`, and who enters it. The landing page renders `PropertyCard` for
+the first nine listings (hot first), so **`card` is what a house hunter sees
+before clicking**:
+
+- **Landing page (card):** title, type, area, county, nearby landmarks, rent,
+  bedrooms, bathrooms, floor area, amenities, parking, floor number, images[0],
+  vacant-unit count, verified badge, hot badge, listed date, managed-by.
+- **Details page only:** building name, description, street, map pin, deposit,
+  service charge, water supply, electricity meter, total floors, furnishing,
+  pets, available-from, unit layout, full gallery, building video tour, the
+  inventory breakdown, and landlord/caretaker profile detail.
+- **Admin only, never public:** landlordId, caretakerIds, createdBy,
+  landlordClaim, reviewStatus, publiclyVisible, and all tenant identity.
+
+Three fields declared in `types/index.ts` — `virtualTour360Url`, `floorPlans`,
+`managementNotes` — are rendered by no component at all. They are recorded in
+`UNRENDERED_FIELDS` and deliberately have no entry form: nobody should be asked
+for data nothing displays.
+
+## Unit media
+
+Unchanged from the limits the UI already enforced, now enforced in three places
+that must agree — the form, `services/firebase/media.ts`, and `storage.rules`:
+
+- **Photos:** minimum 1, maximum 12. The first is the unit thumbnail. 5 MB each.
+- **Video:** exactly one walkthrough per unit, 120 seconds maximum, 60 MB.
+  Optional but recommended. Duration is read client-side by decoding the file's
+  metadata **before** any bytes upload, so an over-long video does not cost a
+  caretaker their data bundle before being rejected. Storage rules cannot
+  inspect duration, only bytes and MIME type, so the byte cap is the server-side
+  backstop.
+
+## Tenant privacy — a decision not in the original spec
+
+A unit document is publicly readable, because the details page must show what is
+vacant and at what rent. Storing the occupant's name and phone there would
+publish them to anyone who opened the listing.
+
+Tenant identity therefore lives at
+`properties/{id}/units/{unitId}/private/tenancy`, readable only by that
+building's managers. This makes the privacy a property of the database rather
+than a promise the UI makes. Vacating a unit clears the record rather than
+leaving the last occupant attached to an empty house.
+
+## Known gaps, stated rather than hidden
+
+1. **Activity entries are forgeable by omission.** Rules can pin `actorId` and
+   forbid edits, but cannot require that a unit change be accompanied by a log
+   write. Every mutation path in the client calls `activity.record()`, but that
+   is a convention the client honours, not a guarantee the server enforces.
+   Closing it needs a Cloud Functions trigger. This is the most likely reason
+   the project eventually adopts Functions.
+2. **Storage rules cannot check building membership,** because Storage rules
+   cannot read Firestore. Any signed-in user can upload a correctly-typed,
+   correctly-sized file to a `properties/` or `units/` path. They cannot attach
+   it to a listing — that is a Firestore write, and membership-checked — so the
+   exposure is wasted quota, not a hijacked listing.
+3. **`deleteBuilding` does not remove its Storage objects.** Walking the folder
+   can exceed a single client call; orphaned files cost storage but break
+   nothing. A scheduled cleanup belongs with Functions.
+4. **Suspension batches at 450 operations per commit** and chunks beyond that.
+
+## What was built
+
+Config: `firebase.json`, `.firebaserc`, `firestore.rules` (180 lines),
+`storage.rules`, `firestore.indexes.json` (5 composite indexes).
+
+Services: `app.ts`, `auth.ts`, `users.ts`, `media.ts`, `properties.ts`,
+`units.ts`, `activity.ts`, `admin.ts`, `errors.ts`.
+
+Context: `AuthContext.tsx`. Types: `types/backend.ts`, ownership fields on
+`Property`, `vite-env.d.ts`. Data: `data/propertyFieldMap.ts`.
+
+Tests: 60 security-rules tests across `tests/users.rules.test.ts` and
+`tests/properties.rules.test.ts`, run with `npm test` against the emulator
+suite. All 60 pass.
+
+## Still to do — UI wiring
+
+The backend is complete and tested; the components have not been repointed at
+it. `AppContext` still reads localStorage, and `AddBuildingModal`,
+`UnitUploadModal`, `LoginPage`, `RegisterPage`, `SettingsPage`,
+`ProfilePhotoPicker` and `AdminDashboard` still call the old local actions. That
+wiring is the next piece of work, and it is what makes the field inventory above
+visible to an operator rather than only enforced beneath them.

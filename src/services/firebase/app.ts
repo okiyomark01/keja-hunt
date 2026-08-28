@@ -1,0 +1,75 @@
+/**
+ * The single Firebase entry point. Everything else in this folder imports
+ * `auth`, `db` and `storage` from here so there is exactly one initialised app
+ * and one place that knows about configuration.
+ */
+import { initializeApp, type FirebaseApp } from 'firebase/app';
+import { getAuth, connectAuthEmulator, type Auth } from 'firebase/auth';
+import { getFirestore, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
+import { getStorage, connectStorageEmulator, type FirebaseStorage } from 'firebase/storage';
+
+const config = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+};
+
+/**
+ * True when the app has not been pointed at a Firebase project yet.
+ *
+ * The app must still run in this state: keja-hunt was a working localStorage
+ * prototype before it had a backend, and a missing .env.local should degrade
+ * to that rather than white-screen. Callers check this before reaching for the
+ * network.
+ */
+export const isFirebaseConfigured = Boolean(config.apiKey && config.projectId);
+
+/** Set VITE_FIREBASE_USE_EMULATOR=true in .env.local to work offline. */
+const useEmulator = import.meta.env.VITE_FIREBASE_USE_EMULATOR === 'true';
+
+let app: FirebaseApp | null = null;
+let authInstance: Auth | null = null;
+let dbInstance: Firestore | null = null;
+let storageInstance: FirebaseStorage | null = null;
+
+if (isFirebaseConfigured) {
+  app = initializeApp(config);
+  authInstance = getAuth(app);
+  dbInstance = getFirestore(app);
+  storageInstance = getStorage(app);
+
+  if (useEmulator) {
+    connectAuthEmulator(authInstance, 'http://127.0.0.1:9099', { disableWarnings: true });
+    connectFirestoreEmulator(dbInstance, '127.0.0.1', 8080);
+    connectStorageEmulator(storageInstance, '127.0.0.1', 9199);
+  }
+} else {
+  console.warn(
+    '[keja-hunt] Firebase is not configured — copy .env.example to .env.local and fill in ' +
+    'the VITE_FIREBASE_* values. The app will run on local state only.'
+  );
+}
+
+/**
+ * Throws rather than returning null, so a caller that forgot to check
+ * `isFirebaseConfigured` fails loudly at the call site instead of silently
+ * doing nothing several frames later.
+ */
+function required<T>(value: T | null, name: string): T {
+  if (!value) {
+    throw new Error(
+      `[keja-hunt] ${name} was used before Firebase was configured. ` +
+      'Guard the call with isFirebaseConfigured.'
+    );
+  }
+  return value;
+}
+
+export const getAuthOrThrow = () => required(authInstance, 'auth');
+export const getDbOrThrow = () => required(dbInstance, 'db');
+export const getStorageOrThrow = () => required(storageInstance, 'storage');
+
+export { app };

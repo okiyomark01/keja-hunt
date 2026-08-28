@@ -6,3 +6,7 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Firebase emulator artefacts
+*-debug.log
+.firebase/
