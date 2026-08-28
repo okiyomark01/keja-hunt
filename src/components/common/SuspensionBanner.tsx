@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldAlert } from 'lucide-react';
+import { ShieldAlert, Clock } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
 /**
@@ -12,7 +12,41 @@ import { useAuth } from '../../context/AuthContext';
  * and an apparently broken app.
  */
 export const SuspensionBanner: React.FC = () => {
-  const { isSuspended, suspensionReason } = useAuth();
+  const { isSuspended, suspensionReason, profile } = useAuth();
+
+  /*
+   * A landlord or caretaker who has registered but not been approved can sign
+   * in and browse, and every attempt to list is refused by the rules. Without
+   * this they would meet a permission error with no explanation and reasonably
+   * conclude the site is broken rather than that they are waiting on someone.
+   */
+  const awaitingApproval =
+    !isSuspended &&
+    profile !== null &&
+    profile.approved === false &&
+    (profile.role === 'landlord' || profile.role === 'caretaker');
+
+  if (awaitingApproval) {
+    return (
+      <div
+        className="px-4 sm:px-6 py-3 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-900"
+        role="status"
+      >
+        <div className="flex items-start gap-3 max-w-4xl">
+          <Clock className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <p className="text-sm font-extrabold text-amber-800 dark:text-amber-300">
+              Your account is waiting for approval
+            </p>
+            <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5 leading-relaxed">
+              You can browse listings while you wait. Adding buildings, units and photos unlocks
+              once an admin has approved your account — we will not be long.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!isSuspended) return null;
 

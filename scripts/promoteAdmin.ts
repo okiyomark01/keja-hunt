@@ -100,6 +100,7 @@ async function main() {
       email: user.email ?? null,
       role: rawRole,
       photoURL: user.photoURL ?? null,
+      approved: true,
       verified: true,
       status: 'active',
       suspendedReason: null, suspendedAt: null, suspendedBy: null,
@@ -110,6 +111,7 @@ async function main() {
   } else {
     await ref.update({
       role: rawRole,
+      approved: true,
       verified: true,
       updatedAt: FieldValue.serverTimestamp(),
     });

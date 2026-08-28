@@ -46,8 +46,9 @@ export interface ProfileDraft {
  * caretaker — the rules reject 'admin', so the check here is to fail fast with
  * a readable message rather than a permission-denied from the server.
  *
- * `verified: false` and `status: 'active'` are written explicitly because the
- * create rule requires exactly those values. Omitting them is rejected.
+ * `verified: false`, `status: 'active'` and the role-dependent `approved` are
+ * written explicitly because the create rule requires exactly those values.
+ * Omitting them, or claiming approval, is rejected.
  */
 export async function createUser(fbUser: FirebaseUser, draft: ProfileDraft): Promise<void> {
   if (draft.role === 'admin') {
@@ -77,6 +78,9 @@ export async function createUser(fbUser: FirebaseUser, draft: ProfileDraft): Pro
     email: draft.email?.trim() || fbUser.email || null,
     role: draft.role,
     photoURL: fbUser.photoURL ?? null,
+    // Tenants browse and nothing more, so they need no vetting. Landlords and
+    // caretakers wait for an admin before they can list anything.
+    approved: draft.role === 'tenant',
     verified: false,
     status: 'active',
     suspendedReason: null,

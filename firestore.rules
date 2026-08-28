@@ -28,6 +28,16 @@ service cloud.firestore {
     function me()         { return get(userPath(uid())).data; }
     function isActive()   { return userExists() && me().status == 'active'; }
     function isAdmin()    { return isActive() && me().role == 'admin'; }
+
+    /**
+     * Approved to operate. Distinct from active: a suspended account is being
+     * punished, an unapproved one has simply not been vetted yet.
+     *
+     * This is the gate, not the UI. Hiding the "Add building" button stops an
+     * honest person; it does nothing about a request sent by hand, which is
+     * exactly what an unvetted landlord posting fake listings would do.
+     */
+    function isApproved() { return isActive() && me().approved == true; }
     function myRole()     { return me().role; }
 
     // diff/affectedKeys is the reliable way to pin down which fields a write
@@ -41,8 +51,10 @@ service cloud.firestore {
     function propPath(pid) { return /databases/$(database)/documents/properties/$(pid); }
     function propExists(pid) { return exists(propPath(pid)); }
     function propData(pid)   { return get(propPath(pid)).data; }
-    function isLandlordOf(d)  { return isActive() && d.landlordId == uid(); }
-    function isCaretakerOf(d) { return isActive() && uid() in d.caretakerIds; }
+    // Membership plus approval: losing approval stops someone managing a
+    // building they were already attached to, not just adding new ones.
+    function isLandlordOf(d)  { return isApproved() && d.landlordId == uid(); }
+    function isCaretakerOf(d) { return isApproved() && uid() in d.caretakerIds; }
     function canManage(d)     { return isLandlordOf(d) || isCaretakerOf(d) || isAdmin(); }
 
     // ---- users ------------------------------------------------------------
@@ -63,6 +75,10 @@ service cloud.firestore {
         && request.resource.data.role in ['tenant', 'landlord', 'caretaker']
         && request.resource.data.status == 'active'
         && request.resource.data.verified == false
+        // Tenants only browse, so they need no vetting. Anyone claiming a role
+        // that can list must start unapproved — self-approval is the whole
+        // thing this gate exists to prevent.
+        && request.resource.data.approved == (request.resource.data.role == 'tenant')
         && request.resource.data.suspendedReason == null
         && request.resource.data.suspendedAt == null
         && request.resource.data.suspendedBy == null;
@@ -97,7 +113,7 @@ service cloud.firestore {
       // but must name the landlord, is added to caretakerIds, and the building
       // is flagged for admin review. Neither may award themselves the verified
       // badge or a hot slot.
-      allow create: if isActive()
+      allow create: if isApproved()
         && request.resource.data.createdBy == uid()
         && request.resource.data.verified == false
         && request.resource.data.hot == false

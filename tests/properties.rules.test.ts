@@ -7,8 +7,8 @@ import { describe, it, beforeAll, afterAll, beforeEach, expect } from 'vitest';
 import { assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, orderBy } from 'firebase/firestore';
 import {
-  makeTestEnv, seed, buildingDoc,
-  TENANT, LANDLORD, LANDLORD_2, CARETAKER, CARETAKER_2, ADMIN, SUSPENDED,
+  makeTestEnv, seed, buildingDoc, userDoc,
+  TENANT, LANDLORD, LANDLORD_2, CARETAKER, CARETAKER_2, ADMIN, SUSPENDED, UNAPPROVED,
 } from './helpers';
 
 let env: RulesTestEnvironment;
@@ -294,5 +294,69 @@ describe('units: listing (queries, not single reads)', () => {
 
   it('returns nothing rather than erroring for a building that does not exist', async () => {
     await assertFails(getDocs(collection(anon(), 'properties', 'no-such-building', 'units')));
+  });
+});
+
+/**
+ * Approval gates listing.
+ *
+ * An unapproved landlord can sign in and browse — they are not suspended,
+ * just not vetted yet — but nothing they do may reach a house hunter. These
+ * check the gate is in the rules rather than only in the UI, because hiding a
+ * button stops an honest person and nobody else.
+ */
+describe('approval gate', () => {
+  const draft = (over = {}) => buildingDoc({
+    landlordId: UNAPPROVED, caretakerIds: [], createdBy: UNAPPROVED, reviewStatus: 'ok', ...over,
+  });
+
+  it('refuses an unapproved landlord creating a building', async () => {
+    await assertFails(setDoc(doc(as(UNAPPROVED), 'properties', 'new-unapproved'), draft()));
+  });
+
+  it('lets an approved landlord create one', async () => {
+    await assertSucceeds(setDoc(doc(as(LANDLORD), 'properties', 'new-approved'),
+      buildingDoc({ landlordId: LANDLORD, caretakerIds: [], createdBy: LANDLORD, reviewStatus: 'ok' })));
+  });
+
+  it('refuses an unapproved owner editing a building they already own', async () => {
+    await env.withSecurityRulesDisabled(async ctx => {
+      await setDoc(doc(ctx.firestore(), 'properties', 'bld-unapproved'),
+        buildingDoc({ landlordId: UNAPPROVED, caretakerIds: [], createdBy: UNAPPROVED }));
+    });
+    await assertFails(updateDoc(doc(as(UNAPPROVED), 'properties', 'bld-unapproved'), { priceKsh: 1 }));
+  });
+
+  it('still lets an unapproved account read public listings — they are not suspended', async () => {
+    await assertSucceeds(getDoc(doc(as(UNAPPROVED), 'properties', 'bld-1')));
+  });
+
+  it('refuses an unapproved caretaker touching units', async () => {
+    await env.withSecurityRulesDisabled(async ctx => {
+      await setDoc(doc(ctx.firestore(), 'properties', 'bld-u2'),
+        buildingDoc({ landlordId: LANDLORD, caretakerIds: [UNAPPROVED], createdBy: LANDLORD }));
+    });
+    await assertFails(setDoc(
+      doc(as(UNAPPROVED), 'properties', 'bld-u2', 'units', 'u1'), { unitNumber: 'A1' }));
+  });
+});
+
+describe('users: self-approval', () => {
+  it('refuses a landlord registering itself as already approved', async () => {
+    await assertFails(setDoc(doc(as('uid-sneaky'), 'users', 'uid-sneaky'),
+      { ...userDoc('uid-sneaky', 'landlord'), approved: true }));
+  });
+
+  it('lets a tenant register approved, since tenants only browse', async () => {
+    await assertSucceeds(setDoc(doc(as('uid-newtenant'), 'users', 'uid-newtenant'),
+      { ...userDoc('uid-newtenant', 'tenant'), approved: true }));
+  });
+
+  it('refuses an account approving itself later', async () => {
+    await assertFails(updateDoc(doc(as(UNAPPROVED), 'users', UNAPPROVED), { approved: true }));
+  });
+
+  it('lets an admin approve an account', async () => {
+    await assertSucceeds(updateDoc(doc(as(ADMIN), 'users', UNAPPROVED), { approved: true }));
   });
 });

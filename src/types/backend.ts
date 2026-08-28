@@ -39,6 +39,19 @@ export interface UserDoc {
   role: UserRole;
   /** Cloud Storage download URL, or null while the default silhouette shows. */
   photoURL: string | null;
+  /**
+   * Whether an admin has let this account operate.
+   *
+   * Distinct from `verified`, and the two are deliberately different levels:
+   * approval is permission to list at all, verification is a badge earned
+   * later by showing a title deed or KRA PIN. A landlord can be approved and
+   * working while their documents are still being checked.
+   *
+   * Tenants are approved on creation — they only browse. Landlords and
+   * caretakers start false and wait, because their listings are what house
+   * hunters trust the site for.
+   */
+  approved: boolean;
   /** Admin-set. Drives the verified badge on listings this person owns. */
   verified: boolean;
   status: AccountStatus;

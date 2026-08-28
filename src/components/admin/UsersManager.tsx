@@ -7,7 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../types';
 import type { UserDoc } from '../../types/backend';
 import {
-  listUsers, setUserRole, setUserVerified, suspendUser, reinstateUser,
+  listUsers, setUserRole, setUserVerified, setUserApproved, suspendUser, reinstateUser,
 } from '../../services/firebase/admin';
 import { friendlyError } from '../../services/firebase/errors';
 import { formatE164ForDisplay } from '../../services/firebase/auth';
@@ -80,6 +80,25 @@ export const UsersManager: React.FC = () => {
     }
   };
 
+  const toggleApproved = async (user: UserDoc) => {
+    setBusyUid(user.uid);
+    try {
+      await setUserApproved(user.uid, !user.approved);
+      setUsers(prev => prev.map(u => (u.uid === user.uid ? { ...u, approved: !u.approved } : u)));
+      addToast(
+        user.approved ? 'Approval withdrawn' : 'Account approved',
+        user.approved
+          ? `${user.name} can no longer add or change listings.`
+          : `${user.name} can now list buildings and units.`,
+        'success'
+      );
+    } catch (err) {
+      addToast('Could not change approval', friendlyError(err), 'error');
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
   const toggleVerified = async (user: UserDoc) => {
     setBusyUid(user.uid);
     try {
@@ -142,6 +161,11 @@ export const UsersManager: React.FC = () => {
     }
   };
 
+  /** Anyone who can list but has not been vetted. Tenants never appear here. */
+  const awaitingApproval = users.filter(
+    u => !u.approved && (u.role === 'landlord' || u.role === 'caretaker')
+  );
+
   const term = query.trim().toLowerCase();
   const shown = term
     ? users.filter(u =>
@@ -166,6 +190,17 @@ export const UsersManager: React.FC = () => {
           <span>Refresh</span>
         </button>
       </div>
+
+      {awaitingApproval.length > 0 && (
+        <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs">
+          <span className="font-bold">
+            {awaitingApproval.length} account{awaitingApproval.length === 1 ? '' : 's'} waiting for approval
+          </span>
+          {' — '}
+          {awaitingApproval.map(u => `${u.name} (${u.role})`).join(', ')}.
+          {' '}They can sign in and browse but cannot list anything until you approve them.
+        </div>
+      )}
 
       <div className="relative">
         <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
@@ -208,6 +243,11 @@ export const UsersManager: React.FC = () => {
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${ROLE_STYLES[user.role]}`}>
                         {user.role}
                       </span>
+                      {!user.approved && user.role !== 'tenant' && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/25 text-amber-300 text-[10px] font-black uppercase">
+                          Awaiting approval
+                        </span>
+                      )}
                       {user.verified && (
                         <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold flex items-center gap-1">
                           <BadgeCheck className="w-3 h-3" /> Verified
@@ -245,6 +285,23 @@ export const UsersManager: React.FC = () => {
                       ariaLabel={`Role for ${user.name}`}
                     />
                   </div>
+
+                  {/* Approval and verification are different decisions:
+                      approval lets them work, the badge says you have checked
+                      their documents. */}
+                  {user.role !== 'tenant' && (
+                    <button
+                      onClick={() => void toggleApproved(user)}
+                      disabled={busy}
+                      className={`px-3 py-2 rounded-xl font-bold disabled:opacity-50 ${
+                        user.approved
+                          ? 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                          : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                      }`}
+                    >
+                      {user.approved ? 'Withdraw approval' : 'Approve'}
+                    </button>
+                  )}
 
                   <button
                     onClick={() => void toggleVerified(user)}

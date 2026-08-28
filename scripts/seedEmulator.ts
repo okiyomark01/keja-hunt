@@ -130,6 +130,8 @@ async function seedPeople(auth: ReturnType<typeof getAuth>, db: Firestore) {
       email: p.email,
       role: p.role,
       photoURL: null,
+      // The seeded cast is already vetted — they exist to be worked with.
+      approved: true,
       verified: Boolean(p.verified),
       status: 'active',
       suspendedReason: null,

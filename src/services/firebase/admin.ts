@@ -39,6 +39,19 @@ export async function setUserRole(uid: string, role: UserRole): Promise<void> {
   await batch.commit();
 }
 
+/**
+ * Lets an account start listing, or takes that permission back.
+ *
+ * Separate from `setUserVerified`: approval is permission to operate, the
+ * verified badge is a trust signal shown to house hunters. Approving does not
+ * award the badge.
+ */
+export async function setUserApproved(uid: string, approved: boolean): Promise<void> {
+  const batch = writeBatch(getDbOrThrow());
+  batch.update(doc(usersCol(), uid), { approved, updatedAt: serverTimestamp() });
+  await batch.commit();
+}
+
 export async function setUserVerified(uid: string, verified: boolean): Promise<void> {
   const batch = writeBatch(getDbOrThrow());
   batch.update(doc(usersCol(), uid), { verified, updatedAt: serverTimestamp() });

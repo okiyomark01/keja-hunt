@@ -75,7 +75,7 @@ async function main() {
   const profile = db.doc(`users/${user.uid}`);
   const snap = await profile.get();
   const base = {
-    role: rawRole, verified: true, status: 'active',
+    role: rawRole, approved: true, verified: true, status: 'active',
     updatedAt: FieldValue.serverTimestamp(),
   };
   if (snap.exists) await profile.update(base);

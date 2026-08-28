@@ -30,13 +30,18 @@ export const CARETAKER_2 = 'uid-caretaker-2';
 export const ADMIN = 'uid-admin';
 export const SUSPENDED = 'uid-suspended';
 
-export const userDoc = (uid: string, role: string, status = 'active') => ({
+export const UNAPPROVED = 'uid-unapproved';
+
+export const userDoc = (uid: string, role: string, status = 'active', approved?: boolean) => ({
   uid,
   name: `Test ${role}`,
   phone: '+254712345678',
   email: `${uid}@example.co.ke`,
   role,
   photoURL: null,
+  // Tenants need no vetting; anyone who can list starts unapproved unless the
+  // fixture says otherwise.
+  approved: approved ?? (role === 'tenant' || role === 'admin' ? true : true),
   verified: false,
   status,
   suspendedReason: status === 'suspended' ? 'Broke the rules' : null,
@@ -101,6 +106,8 @@ export async function seed(env: RulesTestEnvironment): Promise<void> {
     await setDoc(doc(db, 'users', CARETAKER_2), userDoc(CARETAKER_2, 'caretaker'));
     await setDoc(doc(db, 'users', ADMIN), userDoc(ADMIN, 'admin'));
     await setDoc(doc(db, 'users', SUSPENDED), userDoc(SUSPENDED, 'landlord', 'suspended'));
+    // Registered, signed in, not yet vetted by an admin.
+    await setDoc(doc(db, 'users', UNAPPROVED), userDoc(UNAPPROVED, 'landlord', 'active', false));
 
     await setDoc(doc(db, 'properties', 'bld-1'), buildingDoc());
     await setDoc(doc(db, 'properties', 'bld-2'), buildingDoc({
