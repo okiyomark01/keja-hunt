@@ -519,3 +519,24 @@ export async function listPendingReview(): Promise<Property[]> {
   const snap = await getDocs(query(propsCol(), where('reviewStatus', '==', 'pending_review')));
   return snap.docs.map(d => toProperty(d.id, d.data()));
 }
+
+/**
+ * Every building on the platform, hidden ones included. Admin only.
+ *
+ * Deliberately not served from `useApp().properties`, which is the public
+ * catalogue — `publiclyVisible == true`, capped at 60 — merged with whatever
+ * the signed-in person personally manages. An admin manages nothing, so that
+ * list omits exactly the buildings an admin most needs to see: the ones
+ * belonging to a suspended landlord, which suspension flipped out of public
+ * browse. A directory built on it would quietly go blind at the moment
+ * enforcement happened.
+ *
+ * The rules permit this because `canManage` short-circuits on isAdmin(), so
+ * the unfiltered list is allowed for an admin and refused for everybody else.
+ */
+export async function listAllBuildings(max = 500): Promise<Property[]> {
+  const snap = await getDocs(
+    query(propsCol(), orderBy('createdAt', 'desc'), fsLimit(max))
+  );
+  return snap.docs.map(d => toProperty(d.id, d.data()));
+}

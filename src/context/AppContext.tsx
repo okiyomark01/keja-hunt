@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
+import React, { createContext, useContext, useState, useMemo, useEffect, useCallback } from 'react';
 import { ViewPage, UserRole, FilterState, HouseType, HotRequest, NotificationItem, ToastMessage, Property, SiteReview, ListingAccuracy, HouseTypeInventory, SiteContent, ChatConversation, ChatMessage, LocationArea, HouseTypeDef, PropertyHouseUnit } from '../types';
 import { PROPERTIES, MOCK_CONVERSATIONS, MOCK_HOT_REQUESTS, SITE_REVIEWS } from '../data/mockData';
 import { getUnitsForProperty } from '../data/mockUnitsData';
@@ -1306,17 +1306,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const addToast = (title: string, message: string, type: 'success' | 'error' | 'info' = 'info', onSelect?: () => void) => {
+  const removeToast = useCallback((id: string) => {
+    setToasts(prev => prev.filter(t => t.id !== id));
+  }, []);
+
+  /**
+   * Stable across renders, and it has to be.
+   *
+   * A component that loads on mount typically wraps its fetch in
+   * useCallback([addToast]) and drives it from useEffect. While this function
+   * was rebuilt every render, a fetch that failed and toasted its error
+   * re-rendered the provider, handed that component a new addToast, gave it a
+   * new callback, refired the effect, and toasted again — a loop that only
+   * appears on the error path, which is exactly where nobody looks until a
+   * screen fills with the same message.
+   *
+   * setToasts and removeToast are both stable, so there is nothing to close
+   * over that changes.
+   */
+  const addToast = useCallback((
+    title: string,
+    message: string,
+    type: 'success' | 'error' | 'info' = 'info',
+    onSelect?: () => void
+  ) => {
     const id = `toast-${Date.now()}-${Math.random()}`;
     setToasts(prev => [...prev, { id, title, message, type, onSelect }]);
     setTimeout(() => {
       removeToast(id);
     }, 4500);
-  };
-
-  const removeToast = (id: string) => {
-    setToasts(prev => prev.filter(t => t.id !== id));
-  };
+  }, [removeToast]);
 
   const navigateToProperty = (propertyId: string) => {
     setSelectedPropertyId(propertyId);
@@ -1481,11 +1500,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map(p => (p.id === request.propertyId ? { ...p, hot: true, hotUntil: expiresAt } : p))
     );
 
+    // The fee is stated as owed, not as collected. There is no payment
+    // integration in this app — nothing charges the caretaker's M-Pesa — so a
+    // toast reading "KSh 3,000 billed" told an admin a payment had been taken
+    // when none had. Collect it out of band until that exists.
     addToast(
       request.isRenewal ? 'Hot Slot Renewed' : 'Hot Slot Approved',
       request.isRenewal
-        ? `${request.propertyTitle} extended by ${HOT_DURATION_DAYS} days (${hotExpiryLabel(expiresAt).toLowerCase()}). KSh ${request.feeKsh.toLocaleString()} billed.`
-        : `${request.propertyTitle} is now hot for ${HOT_DURATION_DAYS} days. KSh ${request.feeKsh.toLocaleString()} billed to the caretaker.`,
+        ? `${request.propertyTitle} extended by ${HOT_DURATION_DAYS} days (${hotExpiryLabel(expiresAt).toLowerCase()}). KSh ${request.feeKsh.toLocaleString()} is now due from the caretaker — collect it separately.`
+        : `${request.propertyTitle} is hot for ${HOT_DURATION_DAYS} days. KSh ${request.feeKsh.toLocaleString()} is now due from the caretaker — collect it separately.`,
       'success'
     );
   };

@@ -2,10 +2,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { friendlyError } from '../../services/firebase/errors';
-import { toE164 } from '../../services/firebase/auth';
+import { toE164, formatE164ForDisplay } from '../../services/firebase/auth';
 import { SelectDropdown } from '../common/SelectDropdown';
 import { UserRole } from '../../types';
-import { ShieldCheck, User, Phone, Mail, ArrowRight, Loader2 } from 'lucide-react';
+import { ShieldCheck, User, Phone, Mail, ArrowRight, Loader2, ShieldQuestion } from 'lucide-react';
 
 /** Digits in the SMS code — Firebase sends six and cannot be asked for fewer. */
 const OTP_LENGTH = 6;
@@ -209,6 +209,27 @@ export const RegisterPage: React.FC = () => {
                 : 'Join 50,000+ happy tenants and landlords in Kenya'}
           </p>
         </div>
+
+        {/* Someone who pressed "log in" and landed on a sign-up form will
+            assume login is broken unless told otherwise. This is the sentence
+            the old interstitial existed to deliver, kept without the extra
+            click — and it names the number, because the usual reason to see
+            this is a digit typed wrong. */}
+        {completing && auth.intent === 'login' && (
+          <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5">
+            <ShieldQuestion className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+            <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
+              <span className="font-bold text-slate-900 dark:text-white">
+                No keja-hunt account uses{' '}
+                {auth.fbUser?.phoneNumber
+                  ? formatE164ForDisplay(auth.fbUser.phoneNumber)
+                  : 'that number'} yet.
+              </span>{' '}
+              The number is verified, so finishing here creates the account — no second SMS.
+              Wrong number? Use <span className="font-bold">Not you? Sign out</span> below.
+            </p>
+          </div>
+        )}
 
         {step === 'details' && (
         <form onSubmit={handleSubmitDetails} className="space-y-4">

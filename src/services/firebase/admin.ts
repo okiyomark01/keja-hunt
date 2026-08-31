@@ -7,8 +7,10 @@
  * audit: it is this file.
  */
 import {
-  collection, doc, getDocs, query, where, writeBatch, serverTimestamp, orderBy, limit as fsLimit,
+  collection, doc, getDocs, query, where, writeBatch, serverTimestamp, orderBy,
+  limit as fsLimit, getCountFromServer, documentId,
 } from 'firebase/firestore';
+import type { Query, DocumentData } from 'firebase/firestore';
 import type { UserRole, Property } from '../../types';
 import type { UserDoc } from '../../types/backend';
 import { getDbOrThrow } from './app';
@@ -22,6 +24,101 @@ const propsCol = () => collection(getDbOrThrow(), 'properties');
  * portfolio has to be committed in chunks rather than rejected outright.
  */
 const BATCH_LIMIT = 450;
+
+/**
+ * The real numbers behind the Executive Overview.
+ *
+ * Counted server-side. The first version fetched every user and every property
+ * document and tallied them in memory, which transfers the whole database to
+ * draw eight numbers — fine at eleven accounts, roughly 42,000 document reads
+ * per dashboard load at the size this platform is aiming for.
+ *
+ * `getCountFromServer` bills one read per 1,000 index entries scanned and
+ * transfers no documents at all, so this is cheaper from about a dozen records
+ * upward and flat thereafter.
+ *
+ * Every filter here is a single equality, which Firestore's automatic
+ * single-field indexes already serve — deliberately, so this needs no new
+ * composite index. `awaitingApproval` is the one that looks like it should:
+ * it counts `approved == false` alone rather than combining that with a role,
+ * which is sound because the create rule forces tenants to start approved and
+ * the directory only offers the approval toggle for non-tenants. An
+ * unapproved account is therefore always a landlord or a caretaker.
+ */
+export interface AdminStats {
+  totalUsers: number;
+  byRole: Record<UserRole, number>;
+  suspended: number;
+  awaitingApproval: number;
+  verifiedAccounts: number;
+  totalBuildings: number;
+  publicBuildings: number;
+  hiddenBuildings: number;
+  pendingReview: number;
+  verifiedBuildings: number;
+}
+
+const countOf = async (q: Query<DocumentData, DocumentData>): Promise<number> =>
+  (await getCountFromServer(q)).data().count;
+
+export async function adminStats(): Promise<AdminStats> {
+  const users = usersCol();
+  const props = propsCol();
+  const roles: UserRole[] = ['tenant', 'landlord', 'caretaker', 'admin'];
+
+  const [
+    totalUsers, suspended, awaitingApproval, verifiedAccounts,
+    totalBuildings, publicBuildings, pendingReview, verifiedBuildings,
+    ...roleCounts
+  ] = await Promise.all([
+    countOf(query(users)),
+    countOf(query(users, where('status', '==', 'suspended'))),
+    countOf(query(users, where('approved', '==', false))),
+    countOf(query(users, where('verified', '==', true))),
+    countOf(query(props)),
+    countOf(query(props, where('publiclyVisible', '==', true))),
+    countOf(query(props, where('reviewStatus', '==', 'pending_review'))),
+    countOf(query(props, where('verified', '==', true))),
+    ...roles.map(r => countOf(query(users, where('role', '==', r)))),
+  ]);
+
+  const byRole = Object.fromEntries(
+    roles.map((r, i) => [r, roleCounts[i]])
+  ) as Record<UserRole, number>;
+
+  return {
+    totalUsers,
+    byRole,
+    suspended,
+    awaitingApproval,
+    verifiedAccounts,
+    totalBuildings,
+    publicBuildings,
+    hiddenBuildings: totalBuildings - publicBuildings,
+    pendingReview,
+    verifiedBuildings,
+  };
+}
+
+/**
+ * Just the accounts named, in `in` batches of thirty.
+ *
+ * The complaints queue used to call listUsers() for this — the entire user
+ * collection, fetched to put a role badge beside a handful of names, and
+ * fetched even when the queue was empty.
+ */
+export async function getUsersByIds(uids: string[]): Promise<UserDoc[]> {
+  const unique = [...new Set(uids)].filter(Boolean);
+  if (unique.length === 0) return [];
+
+  const chunks: string[][] = [];
+  for (let i = 0; i < unique.length; i += 30) chunks.push(unique.slice(i, i + 30));
+
+  const snaps = await Promise.all(
+    chunks.map(c => getDocs(query(usersCol(), where(documentId(), 'in', c))))
+  );
+  return snaps.flatMap(s => s.docs.map(d => d.data() as UserDoc));
+}
 
 export async function listUsers(max = 200): Promise<UserDoc[]> {
   const snap = await getDocs(query(usersCol(), orderBy('createdAt', 'desc'), fsLimit(max)));

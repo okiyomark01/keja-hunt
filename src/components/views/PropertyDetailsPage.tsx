@@ -6,7 +6,7 @@ import {
   MapPin, ShieldCheck, Heart, Share2, Phone, MessageSquare,
   CheckCircle2, Play, Clock,
   Bed, Building2, ChevronLeft, ChevronRight, X, Lock,
-  Navigation
+  Navigation, Flag
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { MapActions } from '../common/MapActions';
@@ -15,6 +15,7 @@ import { propertyShareUrl } from '../../utils/share';
 import { hasValidCoords, formatAddress, googleMapsLandmarkUrl } from '../../utils/maps';
 import { useSwipe } from '../../utils/useSwipe';
 import { slideVariants, slideTransition } from '../../utils/carouselMotion';
+import { ReportUserModal, type ReportTarget } from '../common/ReportUserModal';
 
 export const PropertyDetailsPage: React.FC = () => {
   const {
@@ -29,6 +30,17 @@ export const PropertyDetailsPage: React.FC = () => {
   } = useApp();
 
   const property = selectedProperty || properties[0];
+
+  /**
+   * Who the viewer is reporting, or null.
+   *
+   * The target is the real account uid off the building — `landlordId` /
+   * `caretakerIds` — never the display-only `landlord.id`, which on seeded
+   * mock data is not an account at all. Where those are missing the link does
+   * not render: a report filed against an id nobody holds is a complaint the
+   * admin can never act on.
+   */
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
 
   // Gallery state
   const [activeImageIndex, setActiveImageIndex] = useState(0);
@@ -516,6 +528,37 @@ export const PropertyDetailsPage: React.FC = () => {
                         <Lock className="w-3 h-3" /> 07XX XXX XXX
                       </span>
                     )}
+
+                    {/* Report link. Quiet by design — it sits below the contact
+                        row rather than beside it, because the common case on
+                        this page is calling someone, not reporting them. */}
+                    {(property.caretakerIds?.[0]) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!isLoggedIn) {
+                            setActivePage('login');
+                            addToast(
+                              'Sign in to report',
+                              'Reports go to a site admin, so we need to know who filed them.',
+                              'info'
+                            );
+                            return;
+                          }
+                          setReportTarget({
+                            uid: property.caretakerIds![0],
+                            name: property.caretaker.name,
+                            role: 'caretaker',
+                            propertyId: property.id,
+                            propertyTitle: property.title,
+                          });
+                        }}
+                        className="w-full text-left text-[10.5px] text-slate-400 hover:text-amber-500 font-bold flex items-center gap-1.5 transition-colors"
+                      >
+                        <Flag className="w-3 h-3" />
+                        <span>Report a problem with {property.caretaker.name}</span>
+                      </button>
+                    )}
                   </div>
 
                   {/* Landlord */}
@@ -566,6 +609,37 @@ export const PropertyDetailsPage: React.FC = () => {
                       <span className="text-xs font-bold text-slate-400 flex items-center gap-1 sm:ml-auto">
                         <Lock className="w-3 h-3" /> 07XX XXX XXX
                       </span>
+                    )}
+
+                    {/* Report link. Quiet by design — it sits below the contact
+                        row rather than beside it, because the common case on
+                        this page is calling someone, not reporting them. */}
+                    {property.landlordId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!isLoggedIn) {
+                            setActivePage('login');
+                            addToast(
+                              'Sign in to report',
+                              'Reports go to a site admin, so we need to know who filed them.',
+                              'info'
+                            );
+                            return;
+                          }
+                          setReportTarget({
+                            uid: property.landlordId!,
+                            name: property.landlord.name,
+                            role: 'landlord',
+                            propertyId: property.id,
+                            propertyTitle: property.title,
+                          });
+                        }}
+                        className="w-full text-left text-[10.5px] text-slate-400 hover:text-amber-500 font-bold flex items-center gap-1.5 transition-colors"
+                      >
+                        <Flag className="w-3 h-3" />
+                        <span>Report a problem with {property.landlord.name}</span>
+                      </button>
                     )}
                   </div>
 
@@ -836,6 +910,8 @@ export const PropertyDetailsPage: React.FC = () => {
           title={property.title}
           text={shareText}
         />
+
+        <ReportUserModal target={reportTarget} onClose={() => setReportTarget(null)} />
       </div>
     </div>
   );

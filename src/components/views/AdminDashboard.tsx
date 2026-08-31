@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { PROPERTIES, CARETAKERS } from '../../data/mockData';
 import { PropertyHouseUnit } from '../../types';
 import { UnitUploadModal } from '../common/UnitUploadModal';
 import { BackBar } from '../common/BackBar';
@@ -9,22 +8,111 @@ import { LocationsManager } from '../admin/LocationsManager';
 import { HouseTypesManager } from '../admin/HouseTypesManager';
 import { UsersManager } from '../admin/UsersManager';
 import { ReviewQueue } from '../admin/ReviewQueue';
+import { BuildingVerification } from '../admin/BuildingVerification';
+import { BuildingsDirectory } from '../admin/BuildingsDirectory';
+import { ComplaintsQueue } from '../admin/ComplaintsQueue';
+import { SiteActivityFeed } from '../admin/SiteActivityFeed';
+import { adminStats, type AdminStats } from '../../services/firebase/admin';
+import { listComplaints, countByAccount } from '../../services/firebase/complaints';
+import { COMPLAINT_THRESHOLD } from '../../types/backend';
+import { friendlyError } from '../../services/firebase/errors';
 import {
   HOT_FEE_KSH, HOT_DURATION_DAYS, isHotActive, hotExpiryLabel
 } from '../../utils/hotListing';
 import {
   ShieldCheck, Users, Building2, Banknote, AlertCircle, CheckCircle2, XCircle,
   TrendingUp, BarChart3, Settings, MapPin, Eye, LayoutDashboard, Film, Video,
-  Search, Edit, Sparkles, Server, Activity, Wrench, Menu, X, Layout, Flame
+  Search, Edit, Sparkles, Server, Activity, Wrench, Menu, X, Layout, Flame,
+  Flag, AlertTriangle, ShieldOff, Loader2, RefreshCw, UserCheck
 } from 'lucide-react';
-import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from 'recharts';
 
-type AdminTab = 'overview' | 'hot' | 'verifications' | 'units' | 'users' | 'system' | 'cms' | 'taxonomy';
+type AdminTab =
+  | 'overview' | 'complaints' | 'buildings' | 'hot' | 'verifications' | 'units'
+  | 'users' | 'system' | 'cms' | 'taxonomy';
 
 export const AdminDashboard: React.FC = () => {
-  const { addToast, properties, hotRequests, approveHotRequest, rejectHotRequest, unitsMap, saveUnit } = useApp();
+  const {
+    addToast, properties, hotRequests, approveHotRequest, rejectHotRequest,
+    unitsMap, saveUnit, backendLive,
+  } = useApp();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+
+  /**
+   * Real counts, replacing the figures that used to be hardcoded here —
+   * "42,000+ users", "KSh 18.9M processed", a growth chart built from literals.
+   * A dashboard reporting confident fiction is worse than one reporting a
+   * small true number, because the operator acts on it either way.
+   */
+  const [stats, setStats] = useState<AdminStats | null>(null);
+  /** null when the complaints read failed — distinct from a true zero. */
+  const [openComplaints, setOpenComplaints] = useState<number | null>(0);
+  const [complaintsError, setComplaintsError] = useState<string | null>(null);
+  const [flaggedAccounts, setFlaggedAccounts] = useState<number>(0);
+  const [statsLoading, setStatsLoading] = useState<boolean>(true);
+  /**
+   * Set when the read failed — a denial, a dropped connection, a missing
+   * index. It has to be distinguishable from a genuine zero: rendering "0
+   * accounts" because the query was refused is the same lie as the hardcoded
+   * "42,000+" it replaced, only in the other direction.
+   */
+  const [statsError, setStatsError] = useState<string | null>(null);
+
+  const loadStats = useCallback(async () => {
+    if (!backendLive) { setStatsLoading(false); return; }
+    setStatsLoading(true);
+    setStatsError(null);
+
+    // Settled, not all. These are two independent reads of two collections,
+    // and joining them meant a denied complaints read also blanked the account
+    // and building counts — three panels dark because of one.
+    const [statsRes, complaintsRes] = await Promise.allSettled([
+      adminStats(), listComplaints('open'),
+    ]);
+
+    if (statsRes.status === 'fulfilled') {
+      setStats(statsRes.value);
+      setStatsError(null);
+    } else {
+      console.error('[keja-hunt] could not load admin stats:', statsRes.reason);
+      setStats(null);
+      setStatsError(friendlyError(statsRes.reason));
+    }
+
+    if (complaintsRes.status === 'fulfilled') {
+      const open = complaintsRes.value;
+      setOpenComplaints(open.length);
+      setFlaggedAccounts(
+        [...countByAccount(open).values()].filter(n => n >= COMPLAINT_THRESHOLD).length
+      );
+      setComplaintsError(null);
+    } else {
+      console.error('[keja-hunt] could not load complaints:', complaintsRes.reason);
+      setOpenComplaints(null);
+      setFlaggedAccounts(0);
+      setComplaintsError(friendlyError(complaintsRes.reason));
+    }
+
+    // One toast naming what actually failed, rather than one per read.
+    const failed = [
+      statsRes.status === 'rejected' ? 'platform stats' : null,
+      complaintsRes.status === 'rejected' ? 'complaints' : null,
+    ].filter(Boolean);
+    if (failed.length) {
+      addToast(
+        `Could not load ${failed.join(' or ')}`,
+        friendlyError(
+          statsRes.status === 'rejected' ? statsRes.reason : (complaintsRes as PromiseRejectedResult).reason
+        ),
+        'error'
+      );
+    }
+
+    setStatsLoading(false);
+  }, [backendLive, addToast]);
+
+  useEffect(() => { void loadStats(); }, [loadStats]);
+
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
   const [unitSearchQuery, setUnitSearchQuery] = useState<string>('');
 
@@ -33,20 +121,6 @@ export const AdminDashboard: React.FC = () => {
 
   const pendingHotRequests = hotRequests.filter(r => r.status === 'pending');
   const activeHot = properties.filter(p => isHotActive(p));
-
-  const platformGrowth = [
-    { month: 'Jan', listings: 1200, users: 8500, GMV: 4200000 },
-    { month: 'Feb', listings: 1800, users: 11200, GMV: 5800000 },
-    { month: 'Mar', listings: 2400, users: 14800, GMV: 7100000 },
-    { month: 'Apr', listings: 3100, users: 19500, GMV: 8900000 },
-    { month: 'May', listings: 4200, users: 24100, GMV: 11200000 },
-    { month: 'Jun', listings: 5300, users: 31000, GMV: 14500000 },
-    { month: 'Jul', listings: 6800, users: 42000, GMV: 18900000 },
-  ];
-
-  const handleVerifyListing = (title: string) => {
-    addToast('Listing Approved', `"${title}" granted green Verified badge.`, 'success');
-  };
 
   const allUnitsList: PropertyHouseUnit[] = (Object.values(unitsMap) as PropertyHouseUnit[][]).flat();
 
@@ -61,7 +135,9 @@ export const AdminDashboard: React.FC = () => {
     // the caretaker see, and it outlives the reload.
     saveUnit(savedUnit);
 
-    addToast('Admin Audit Updated', `Unit ${savedUnit.unitNumber} updated in master database.`, 'success');
+    // Only reached when there is no backend: with one live, UnitUploadModal
+    // writes to Firestore itself and raises its own toast.
+    addToast('Unit updated', `Unit ${savedUnit.unitNumber} updated in this browser's demo data.`, 'success');
   };
 
   return (
@@ -79,7 +155,8 @@ export const AdminDashboard: React.FC = () => {
               <span className="sm:hidden">Admin Dashboard</span>
             </h1>
             <span className="hidden md:inline text-[11px] text-slate-400 truncate">
-              Super Admin • 50,000+ units • <span className="font-bold text-amber-400">v2.4</span>
+              Super Admin
+              {stats ? ` • ${stats.totalUsers} account${stats.totalUsers === 1 ? '' : 's'} • ${stats.totalBuildings} building${stats.totalBuildings === 1 ? '' : 's'}` : ''}
             </span>
           </div>
 
@@ -92,12 +169,16 @@ export const AdminDashboard: React.FC = () => {
               <LayoutDashboard className="w-4 h-4 text-emerald-400" />
             </button>
 
+            {/* Refreshes what is actually measured, rather than asserting a
+                health figure nothing on this page checks. */}
             <button
-              onClick={() => addToast('System Health 100%', 'All Cloud Run containers, DB clusters, and SMS STK Push gateways operating normally.', 'info')}
-              className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shadow-sm transition-colors"
+              onClick={() => void loadStats()}
+              disabled={statsLoading}
+              className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shadow-sm transition-colors flex items-center gap-1.5 disabled:opacity-60"
             >
-              <span className="hidden sm:inline">System Health 100%</span>
-              <span className="sm:hidden">Health</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${statsLoading ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Refresh stats</span>
+              <span className="sm:hidden">Refresh</span>
             </button>
           </div>
         </div>
@@ -116,13 +197,45 @@ export const AdminDashboard: React.FC = () => {
               </div>
 
               {[
-                { id: 'overview' as AdminTab, label: 'Executive Overview', icon: LayoutDashboard, badge: 'Live' },
+                { id: 'overview' as AdminTab, label: 'Overview & Live Activity', icon: LayoutDashboard, badge: 'Live' },
+                {
+                  id: 'complaints' as AdminTab,
+                  label: 'Complaints & Enforcement',
+                  icon: Flag,
+                  // Flagged accounts are what an admin must act on; the raw
+                  // open count is only how much reading that involves.
+                  badge: complaintsError
+                    ? '!'
+                    : flaggedAccounts > 0
+                      ? `${flaggedAccounts} flagged`
+                      : (openComplaints ?? 0) > 0 ? `${openComplaints} open` : undefined,
+                  urgent: flaggedAccounts > 0 || Boolean(complaintsError),
+                },
+                {
+                  id: 'buildings' as AdminTab,
+                  label: 'Buildings & Owners',
+                  icon: Building2,
+                  badge: stats ? `${stats.totalBuildings}` : undefined,
+                },
                 { id: 'cms' as AdminTab, label: 'Website CMS & Pages', icon: Sparkles, badge: 'CMS' },
                 { id: 'taxonomy' as AdminTab, label: 'Locations & House Types', icon: MapPin, badge: 'Edit' },
                 { id: 'hot' as AdminTab, label: 'Paid Hot Requests', icon: Flame, badge: `${pendingHotRequests.length} new` },
-                { id: 'verifications' as AdminTab, label: 'Pending Verifications', icon: ShieldCheck, badge: '14 New' },
+                {
+                  id: 'verifications' as AdminTab,
+                  label: 'Pending Verifications',
+                  icon: ShieldCheck,
+                  badge: stats ? `${stats.pendingReview} new` : undefined,
+                },
                 { id: 'units' as AdminTab, label: 'Unit Videos & Audits', icon: Film, badge: `${allUnitsList.length} u` },
-                { id: 'users' as AdminTab, label: 'User Directory', icon: Users, badge: '42,000+' },
+                {
+                  id: 'users' as AdminTab,
+                  label: 'User Directory',
+                  icon: Users,
+                  badge: stats
+                    ? (stats.awaitingApproval > 0 ? `${stats.awaitingApproval} waiting` : `${stats.totalUsers}`)
+                    : undefined,
+                  urgent: (stats?.awaitingApproval ?? 0) > 0,
+                },
                 { id: 'system' as AdminTab, label: 'System Config & Logs', icon: Server },
               ].map((tab) => {
                 const Icon = tab.icon;
@@ -145,8 +258,12 @@ export const AdminDashboard: React.FC = () => {
                       <span>{tab.label}</span>
                     </div>
                     {tab.badge && (
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${
-                        isActive ? 'bg-white/20 text-white' : 'bg-slate-800 text-slate-400'
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold shrink-0 ${
+                        isActive
+                          ? 'bg-white/20 text-white'
+                          : (tab as { urgent?: boolean }).urgent
+                            ? 'bg-red-500/25 text-red-300'
+                            : 'bg-slate-800 text-slate-400'
                       }`}>
                         {tab.badge}
                       </span>
@@ -170,80 +287,188 @@ export const AdminDashboard: React.FC = () => {
 
           {/* MAIN ADMIN PANEL */}
           <div className="lg:col-span-8 xl:col-span-9 space-y-6">
-            {/* TAB 1: EXECUTIVE OVERVIEW */}
+            {/* TAB 1: OVERVIEW — real counts and the live feed.
+                Every figure here is read from Firestore. The numbers that used
+                to sit in this block were literals written for a demo, and an
+                operator cannot tell an invented number from a measured one. */}
             {activeTab === 'overview' && (
               <div className="space-y-6">
-                {/* Stats */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-2">
-                    <div className="text-xs text-slate-400 flex justify-between items-center">
-                      <span>Total Platform Users</span>
-                      <Users className="w-4 h-4 text-emerald-400" />
+                {!backendLive ? (
+                  <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 text-xs text-slate-400 flex items-start gap-3">
+                    <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold text-white mb-1">Platform stats need a backend</p>
+                      <p>Set the VITE_FIREBASE_* values in .env.local to see real numbers here.</p>
                     </div>
-                    <div className="text-2xl font-extrabold text-white">42,000+</div>
-                    <div className="text-[11px] text-emerald-400">+18% growth this month</div>
                   </div>
+                ) : statsError ? (
+                  <div className="p-6 rounded-3xl bg-slate-900 border border-red-900/60 text-xs space-y-2">
+                    <p className="font-bold text-red-300 flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4" />
+                      Platform stats could not be read
+                    </p>
+                    <p className="text-slate-400 leading-relaxed">{statsError}</p>
+                    <p className="text-slate-500 text-[11px]">
+                      These figures are admin-only. Nothing is shown rather than a zero,
+                      because a refused query and an empty database look identical once
+                      they are both rendered as "0".
+                    </p>
+                    <button
+                      onClick={() => void loadStats()}
+                      className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold flex items-center gap-1.5"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Try again</span>
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {/* What needs a decision, before what is merely true. */}
+                    {(flaggedAccounts > 0 || (stats?.awaitingApproval ?? 0) > 0 || (stats?.pendingReview ?? 0) > 0 || complaintsError) && (
+                      <div className="p-4 sm:p-5 rounded-3xl bg-amber-500/10 border border-amber-500/30 space-y-2.5">
+                        <h3 className="text-sm font-bold text-amber-200 flex items-center gap-2">
+                          <AlertTriangle className="w-4 h-4" />
+                          <span>Waiting on you</span>
+                        </h3>
+                        <div className="flex flex-wrap gap-2">
+                          {complaintsError && (
+                            <button
+                              onClick={() => setActiveTab('complaints')}
+                              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-[11px] font-bold flex items-center gap-1.5 transition-colors"
+                            >
+                              <Flag className="w-3.5 h-3.5 text-amber-400" />
+                              Complaints could not be read — an account may be flagged without showing here
+                            </button>
+                          )}
+                          {flaggedAccounts > 0 && (
+                            <button
+                              onClick={() => setActiveTab('complaints')}
+                              className="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-[11px] font-bold flex items-center gap-1.5 transition-colors"
+                            >
+                              <Flag className="w-3.5 h-3.5" />
+                              {flaggedAccounts} account{flaggedAccounts === 1 ? '' : 's'} with {COMPLAINT_THRESHOLD}+ complaints
+                            </button>
+                          )}
+                          {(stats?.awaitingApproval ?? 0) > 0 && (
+                            <button
+                              onClick={() => setActiveTab('users')}
+                              className="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-bold flex items-center gap-1.5 transition-colors"
+                            >
+                              <UserCheck className="w-3.5 h-3.5" />
+                              {stats!.awaitingApproval} account{stats!.awaitingApproval === 1 ? '' : 's'} awaiting approval
+                            </button>
+                          )}
+                          {(stats?.pendingReview ?? 0) > 0 && (
+                            <button
+                              onClick={() => setActiveTab('users')}
+                              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-[11px] font-bold flex items-center gap-1.5 transition-colors"
+                            >
+                              <Building2 className="w-3.5 h-3.5" />
+                              {stats!.pendingReview} building{stats!.pendingReview === 1 ? '' : 's'} awaiting review
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
-                  <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-2">
-                    <div className="text-xs text-slate-400 flex justify-between items-center">
-                      <span>Active Verified Listings</span>
-                      <Building2 className="w-4 h-4 text-emerald-400" />
+                    {/* Stats */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                      {[
+                        {
+                          label: 'Accounts',
+                          icon: Users,
+                          value: stats?.totalUsers,
+                          sub: stats
+                            ? `${stats.byRole.landlord} landlords • ${stats.byRole.caretaker} caretakers • ${stats.byRole.tenant} tenants`
+                            : '',
+                          tone: 'text-white',
+                        },
+                        {
+                          label: 'Buildings listed',
+                          icon: Building2,
+                          value: stats?.totalBuildings,
+                          sub: stats
+                            ? `${stats.publicBuildings} public • ${stats.hiddenBuildings} hidden • ${stats.verifiedBuildings} verified`
+                            : '',
+                          tone: 'text-white',
+                        },
+                        {
+                          label: 'Open complaints',
+                          icon: Flag,
+                          value: openComplaints ?? undefined,
+                          sub: complaintsError
+                            ? 'Could not be read — see the Complaints tab'
+                            : flaggedAccounts > 0
+                              ? `${flaggedAccounts} account${flaggedAccounts === 1 ? '' : 's'} at or past ${COMPLAINT_THRESHOLD}`
+                              : 'No account is flagged',
+                          tone: complaintsError
+                            ? 'text-slate-500'
+                            : flaggedAccounts > 0 ? 'text-red-400' : 'text-white',
+                        },
+                        {
+                          label: 'Suspended accounts',
+                          icon: ShieldOff,
+                          value: stats?.suspended,
+                          sub: stats ? `${stats.awaitingApproval} awaiting approval` : '',
+                          tone: (stats?.suspended ?? 0) > 0 ? 'text-amber-400' : 'text-white',
+                        },
+                      ].map(card => {
+                        const Icon = card.icon;
+                        return (
+                          <div key={card.label} className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-2">
+                            <div className="text-xs text-slate-400 flex justify-between items-center">
+                              <span>{card.label}</span>
+                              <Icon className="w-4 h-4 text-emerald-400" />
+                            </div>
+                            <div className={`text-2xl font-extrabold ${card.tone}`}>
+                              {card.value === undefined
+                                ? (statsLoading
+                                    ? <Loader2 className="w-5 h-5 animate-spin text-slate-600" />
+                                    : <span className="text-slate-600">—</span>)
+                                : card.value.toLocaleString()}
+                            </div>
+                            <div className="text-[11px] text-slate-400">{card.sub}</div>
+                          </div>
+                        );
+                      })}
                     </div>
-                    <div className="text-2xl font-extrabold text-white">6,800</div>
-                    <div className="text-[11px] text-emerald-400">98.2% verified accuracy</div>
-                  </div>
 
-                  <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-2">
-                    <div className="text-xs text-slate-400 flex justify-between items-center">
-                      <span>Monthly Rent Processed</span>
-                      <Banknote className="w-4 h-4 text-amber-400" />
-                    </div>
-                    <div className="text-2xl font-extrabold text-amber-400">KSh 18.9M</div>
-                    <div className="text-[11px] text-slate-400">M-Pesa STK Push API</div>
-                  </div>
-
-                  <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-2">
-                    <div className="text-xs text-slate-400 flex justify-between items-center">
-                      <span>Verification Queue</span>
-                      <AlertCircle className="w-4 h-4 text-amber-400" />
-                    </div>
-                    <div className="text-2xl font-extrabold text-amber-400">14 Pending</div>
-                    <div className="text-[11px] text-slate-400">Requires document audit</div>
-                  </div>
-                </div>
-
-                {/* Growth Chart */}
-                <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
-                  <h3 className="text-sm font-bold text-white">Platform Growth & GMV Trajectory (KSh)</h3>
-                  <div className="h-64 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={platformGrowth}>
-                        <defs>
-                          <linearGradient id="gmvColor" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#10b981" stopOpacity={0.8}/>
-                            <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
-                          </linearGradient>
-                        </defs>
-                        <XAxis dataKey="month" stroke="#64748b" fontSize={11} />
-                        <YAxis stroke="#64748b" fontSize={11} />
-                        <Tooltip />
-                        <Area type="monotone" dataKey="GMV" stroke="#10b981" fillOpacity={1} fill="url(#gmvColor)" />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
+                    {/* The feed that replaced the invented growth chart. There
+                        is no trend to plot: nothing records daily snapshots, so
+                        a chart here could only be made up. */}
+                    <SiteActivityFeed />
+                  </>
+                )}
               </div>
             )}
 
             {/* TAB: PAID HOT REQUESTS */}
             {activeTab === 'hot' && (
               <div className="space-y-4">
+                {/* This queue is React state seeded from MOCK_HOT_REQUESTS and
+                    is never written to Firestore, so a decision made here does
+                    not survive a reload and is invisible to the caretaker who
+                    asked. Saying so is the difference between a demo and a
+                    dashboard that quietly loses an admin's work. */}
+                {backendLive && (
+                  <div className="p-4 rounded-3xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5">
+                    <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <div className="text-[11px] text-amber-100 leading-relaxed">
+                      <span className="font-bold">Not saved to the backend yet.</span>{' '}
+                      Hot requests live only in this browser tab — approving one promotes the
+                      listing on screen but is lost on reload, and the caretaker is never told.
+                      There is also no payment integration, so no fee is collected automatically.
+                    </div>
+                  </div>
+                )}
+
                 <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-bold text-white">Paid Hot Requests</h3>
                     <p className="text-[11px] text-slate-400 mt-1">
-                      Approving bills the caretaker KSh {HOT_FEE_KSH.toLocaleString()} and promotes the unit on
-                      the home page marquee for {HOT_DURATION_DAYS} days, after which it lapses on its own.
+                      Approving marks KSh {HOT_FEE_KSH.toLocaleString()} as due from the caretaker and promotes
+                      the unit on the home page marquee for {HOT_DURATION_DAYS} days, after which it lapses
+                      on its own.
                     </p>
                   </div>
                   <span className="shrink-0 px-3 py-1.5 rounded-full bg-amber-500/20 text-amber-300 text-[11px] font-black">
@@ -288,7 +513,7 @@ export const AdminDashboard: React.FC = () => {
                             onClick={() => approveHotRequest(req.id)}
                             className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors"
                           >
-                            Approve &amp; Bill
+                            Approve
                           </button>
                           <button
                             onClick={() => rejectHotRequest(req.id, 'Did not meet current promotion criteria.')}
@@ -321,35 +546,16 @@ export const AdminDashboard: React.FC = () => {
               </div>
             )}
 
-            {/* TAB 2: VERIFICATIONS */}
+            {/* TAB 2: VERIFICATIONS — real queues.
+                What used to be here mapped over PROPERTIES.slice(0, 3) from
+                mockData and "approved" a listing by raising a toast: three
+                fictional buildings and a button that wrote nothing. The badge
+                on this tab was already reading a real count, so the tab was
+                advertising a true number over invented contents. */}
             {activeTab === 'verifications' && (
-              <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
-                <h3 className="text-sm font-bold text-white">Pending Landlord & Title Deed Audit Queue</h3>
-                <div className="space-y-3">
-                  {PROPERTIES.slice(0, 3).map((p) => (
-                    <div key={p.id} className="p-4 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                      <div className="flex items-center gap-3">
-                        <img src={p.images[0]} alt={p.title} className="w-12 h-12 rounded-xl object-cover" />
-                        <div>
-                          <div className="text-xs font-bold text-white">{p.title}</div>
-                          <div className="text-[10px] text-slate-400">Landlord: {p.landlord.name} • KRA PIN Verified</div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => handleVerifyListing(p.title)}
-                          className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-500"
-                        >
-                          Approve Listing
-                        </button>
-                        <button className="px-3.5 py-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold hover:bg-slate-700">
-                          Reject / Flag
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+              <div className="space-y-6">
+                <ReviewQueue />
+                <BuildingVerification />
               </div>
             )}
 
@@ -366,8 +572,23 @@ export const AdminDashboard: React.FC = () => {
                       <span>Master House Units &amp; Video Walkthrough Audit</span>
                     </h3>
                     <p className="text-xs text-slate-400 mt-1">
-                      Auditing unit videos across all listings for strict compliance (&lt; 2 mins / 120s max).
+                      Auditing unit videos for strict compliance (&lt; 2 mins / 120s max).
                     </p>
+                    {/* Units arrive through live per-building subscriptions, and
+                        AppContext caps those at MAX_WATCHED_BUILDINGS (12). Past
+                        that this tab shows a subset while still calling itself
+                        the master list, so it states its own coverage rather
+                        than letting an admin assume it is complete. */}
+                    {backendLive && (
+                      <p className="text-[11px] text-slate-500">
+                        Showing {allUnitsList.length} unit{allUnitsList.length === 1 ? '' : 's'} from{' '}
+                        {Object.keys(unitsMap).length} of {properties.length} building
+                        {properties.length === 1 ? '' : 's'}
+                        {Object.keys(unitsMap).length < properties.length
+                          ? ' — live unit subscriptions are capped at 12 buildings, so the rest are not listed here.'
+                          : ' — every building is covered.'}
+                      </p>
+                    )}
                   </div>
 
                   <div className="relative">
@@ -428,12 +649,11 @@ export const AdminDashboard: React.FC = () => {
             )}
 
             {/* TAB 4: USERS DIRECTORY */}
-            {activeTab === 'users' && (
-              <div className="space-y-6">
-                <UsersManager />
-                <ReviewQueue />
-              </div>
-            )}
+            {activeTab === 'users' && <UsersManager />}
+
+            {activeTab === 'complaints' && <ComplaintsQueue />}
+
+            {activeTab === 'buildings' && <BuildingsDirectory />}
 
             {/* TAB: CMS & PAGE EDITOR */}
             {activeTab === 'cms' && <SiteCmsEditor />}
@@ -445,15 +665,43 @@ export const AdminDashboard: React.FC = () => {
               </div>
             )}
 
-            {/* TAB 5: SYSTEM & LOGS */}
+            {/* TAB 5: SYSTEM */}
             {activeTab === 'system' && (
-              <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 text-xs">
-                <h3 className="text-sm font-bold text-white">Cloud Systems & M-Pesa API Logs</h3>
-                <div className="p-4 rounded-2xl bg-slate-950 font-mono text-[11px] text-emerald-400 space-y-1">
-                  <div>[2026-08-10 23:55:01] M-PESA STK Push API: 200 OK - Callback success</div>
-                  <div>[2026-08-10 23:55:04] Video Uploader: Duration check passed (85s &lt; 120s limit)</div>
-                  <div>[2026-08-10 23:55:10] Cloud Run Container: 0% CPU throttle - Healthy</div>
+              <div className="space-y-5">
+                <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-3 text-xs">
+                  <h3 className="text-sm font-bold text-white">Backend</h3>
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {[
+                      ['Firestore', backendLive ? 'Connected' : 'Not configured'],
+                      ['Complaint threshold', `${COMPLAINT_THRESHOLD} open complaints flag an account`],
+                      ['Suspension', 'Enforced by security rules — a suspended user keeps read access and loses every write'],
+                      ['Audit trail', 'Append-only; nobody can edit or delete an entry, admins included'],
+                    ].map(([k, v]) => (
+                      <div key={k} className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
+                        <dt className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">{k}</dt>
+                        <dd className="text-[11px] text-slate-300 mt-1 leading-relaxed">{v}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  {/* The block that used to be here printed three invented
+                      log lines with hardcoded timestamps. Real logs live in
+                      the Firebase console; a fake console is worse than none,
+                      because it looks like it is telling you something. */}
+                  <p className="text-[11px] text-slate-500 pt-1">
+                    Request and error logs are in the{' '}
+                    <a
+                      href="https://console.firebase.google.com/project/keja-hunt-app/firestore/usage"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-emerald-400 font-bold hover:underline"
+                    >
+                      Firebase console
+                    </a>
+                    . This page does not collect them.
+                  </p>
                 </div>
+
+                <SiteActivityFeed max={100} />
               </div>
             )}
           </div>
@@ -461,11 +709,15 @@ export const AdminDashboard: React.FC = () => {
       </div>
 
       {/* Admin Unit Upload & Video Modal */}
+      {/* The building comes from the unit being audited. This used to pass a
+          hardcoded "prop-1", a mockData id that exists in no live database —
+          harmless only because this tab never opens the modal for a new unit,
+          which is exactly the kind of latent aim-at-nothing worth removing. */}
       <UnitUploadModal
         isOpen={isUnitModalOpen}
         onClose={() => setIsUnitModalOpen(false)}
         initialUnit={editingUnit}
-        defaultPropertyId="prop-1"
+        defaultPropertyId={editingUnit?.propertyId ?? properties[0]?.id}
         onSaveUnit={handleSaveUnit}
       />
     </div>

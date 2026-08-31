@@ -1,11 +1,13 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
-  Users, ShieldCheck, ShieldOff, Loader2, RefreshCw, Search, BadgeCheck, AlertCircle,
+  Users, ShieldCheck, ShieldOff, Loader2, RefreshCw, Search, BadgeCheck, AlertCircle, Flag,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../types';
 import type { UserDoc } from '../../types/backend';
+import { COMPLAINT_THRESHOLD } from '../../types/backend';
+import { listComplaints, countByAccount } from '../../services/firebase/complaints';
 import {
   listUsers, setUserRole, setUserVerified, setUserApproved, suspendUser, reinstateUser,
 } from '../../services/firebase/admin';
@@ -37,17 +39,45 @@ export const UsersManager: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  /**
+   * Open complaints per account, so a suspension decision made here has the
+   * same evidence in front of it as one made in the complaints queue. An admin
+   * who suspends from this screen should not have to remember what was in the
+   * other tab.
+   */
+  const [complaintCounts, setComplaintCounts] = useState<Map<string, number>>(new Map());
+  /** True when the complaint read failed, so absent badges are not read as "clean". */
+  const [countsUnavailable, setCountsUnavailable] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
-    try {
-      setUsers(await listUsers());
-    } catch (err) {
-      console.error('[keja-hunt] could not load users:', err);
-      addToast('Could not load users', friendlyError(err), 'error');
-    } finally {
-      setLoading(false);
+    // Settled, not all: the complaint counts are a decoration on this screen
+    // and the directory is the screen itself. Failing them together meant one
+    // denied read on a different collection blanked the whole user list and
+    // reported it as "No accounts yet", which is a lie about the database.
+    const [usersRes, complaintsRes] = await Promise.allSettled([
+      listUsers(), listComplaints('open'),
+    ]);
+
+    if (usersRes.status === 'fulfilled') {
+      setUsers(usersRes.value);
+    } else {
+      console.error('[keja-hunt] could not load users:', usersRes.reason);
+      addToast('Could not load users', friendlyError(usersRes.reason), 'error');
     }
+
+    if (complaintsRes.status === 'fulfilled') {
+      setComplaintCounts(countByAccount(complaintsRes.value));
+      setCountsUnavailable(false);
+    } else {
+      // Not toasted. The directory still works without it, and an admin who
+      // came here to approve someone does not need a second alert about a
+      // badge that is missing.
+      console.error('[keja-hunt] complaint counts unavailable:', complaintsRes.reason);
+      setComplaintCounts(new Map());
+      setCountsUnavailable(true);
+    }
+    setLoading(false);
   }, [addToast]);
 
   useEffect(() => {
@@ -191,6 +221,16 @@ export const UsersManager: React.FC = () => {
         </button>
       </div>
 
+      {countsUnavailable && (
+        <div className="p-3 rounded-2xl bg-slate-800/60 border border-slate-700 text-[11px] text-slate-300 flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <span>
+            Complaint counts could not be read, so no complaint badges are shown below.
+            An account with complaints against it will look clean here until this loads.
+          </span>
+        </div>
+      )}
+
       {awaitingApproval.length > 0 && (
         <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs">
           <span className="font-bold">
@@ -227,13 +267,16 @@ export const UsersManager: React.FC = () => {
           {shown.map(user => {
             const busy = busyUid === user.uid;
             const isSelf = user.uid === auth.fbUser?.uid;
+            const complaints = complaintCounts.get(user.uid) ?? 0;
             return (
               <li
                 key={user.uid}
                 className={`p-4 rounded-2xl border space-y-3 ${
                   user.status === 'suspended'
                     ? 'bg-red-950/30 border-red-900/60'
-                    : 'bg-slate-950 border-slate-800'
+                    : complaints >= COMPLAINT_THRESHOLD
+                      ? 'bg-amber-950/20 border-amber-900/60'
+                      : 'bg-slate-950 border-slate-800'
                 }`}
               >
                 <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -256,6 +299,19 @@ export const UsersManager: React.FC = () => {
                       {user.status === 'suspended' && (
                         <span className="px-2 py-0.5 rounded-full bg-red-500/25 text-red-300 text-[10px] font-black uppercase">
                           Suspended
+                        </span>
+                      )}
+                      {complaints > 0 && (
+                        <span
+                          title={`${complaints} open complaint${complaints === 1 ? '' : 's'}`}
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase flex items-center gap-1 ${
+                            complaints >= COMPLAINT_THRESHOLD
+                              ? 'bg-red-500/25 text-red-300'
+                              : 'bg-amber-500/20 text-amber-300'
+                          }`}
+                        >
+                          <Flag className="w-3 h-3" />
+                          {complaints} complaint{complaints === 1 ? '' : 's'}
                         </span>
                       )}
                       {isSelf && (

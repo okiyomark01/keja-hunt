@@ -198,5 +198,64 @@ service cloud.firestore {
         allow update, delete: if false;
       }
     }
+
+    // ---- the site-wide activity feed --------------------------------------
+
+    // A collection-group query is NOT evaluated against the nested
+    // properties/{id}/activity block above — it matches this one instead, and
+    // without it collectionGroup('activity') is denied for everybody. The
+    // block above still governs reading one building's trail, so a landlord
+    // keeps their own audit view and gains no ability to sweep the site.
+    match /{path=**}/activity/{entryId} {
+      allow read: if isAdmin();
+    }
+
+    // ---- complaints --------------------------------------------------------
+
+    // Reports filed against a landlord or caretaker. Three open ones flag the
+    // account in the admin queue; nothing here acts on its own.
+    match /complaints/{complaintId} {
+
+      // Admin-only, and deliberately so. The accused must not be able to read
+      // complaints against them — not the text, not the reporter, not even the
+      // count. Someone who can identify their accuser can retaliate against
+      // them, and the prospect of that is what stops the next person filing.
+      // The reporter is shut out too: a rule that let them read their own
+      // report would need `resource.data.reporterUid == uid()`, which a list
+      // query cannot evaluate ahead of time and which would hand the accused a
+      // way to probe for documents by id.
+      allow read: if isAdmin();
+
+      // The id pins the pair, so a second report against the same person is a
+      // create over a document that already exists and fails here. This is the
+      // whole duplicate defence: a query-based check would race, and could be
+      // skipped by writing the document by hand.
+      //
+      // isActive() rather than isApproved(): an ordinary unvetted tenant is
+      // exactly who files these. A suspended account cannot, so suspension
+      // cannot be answered with a round of retaliatory reports.
+      allow create: if isActive()
+        && complaintId == uid() + '_' + request.resource.data.againstUid
+        && request.resource.data.reporterUid == uid()
+        && request.resource.data.againstUid != uid()
+        && request.resource.data.status == 'open'
+        && request.resource.data.resolvedBy == null
+        && request.resource.data.resolvedAt == null
+        && request.resource.data.details is string
+        && request.resource.data.details.size() >= 20
+        && request.resource.data.details.size() <= 1000;
+
+      // Resolving touches the verdict and nothing else. The accusation itself
+      // is immutable for everyone — the reporter cannot soften it, the accused
+      // cannot rewrite it, and an admin cannot re-point it at someone else
+      // while closing it.
+      allow update: if isAdmin()
+        && onlyChanged(['status', 'resolvedBy', 'resolvedNote', 'resolvedAt'])
+        && request.resource.data.status in ['open', 'upheld', 'dismissed'];
+
+      // The record outlives the decision, so an upheld complaint cannot be
+      // tidied away later to make an account look clean.
+      allow delete: if false;
+    }
   }
 }

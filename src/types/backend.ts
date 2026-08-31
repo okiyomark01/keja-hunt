@@ -158,3 +158,91 @@ export interface InventoryDraft {
   maintenanceUnits: number;
   rentKsh: number;
 }
+
+// ---------------------------------------------------------------------------
+// Complaints
+// ---------------------------------------------------------------------------
+
+/**
+ * Why someone is being reported. A closed list rather than free text alone,
+ * because an admin triaging a queue needs to sort by kind before reading
+ * prose, and because "illegal_fee" is the one that warrants acting fastest.
+ */
+export type ComplaintCategory =
+  | 'misleading_listing'
+  | 'unresponsive'
+  | 'harassment'
+  | 'illegal_fee'
+  | 'poor_maintenance'
+  | 'other';
+
+/** Human-readable labels, so neither the form nor the queue re-derives them. */
+export const COMPLAINT_CATEGORY_LABELS: Record<ComplaintCategory, string> = {
+  misleading_listing: 'Listing does not match reality',
+  unresponsive: 'Does not answer calls or show the unit',
+  harassment: 'Harassment or intimidation',
+  illegal_fee: 'Demanding viewing fees or a deposit scam',
+  poor_maintenance: 'Refuses to repair or maintain',
+  other: 'Something else',
+};
+
+/**
+ * `open` counts towards the threshold; the other two do not.
+ *
+ * That is what makes the flag clearable. Dismissing a batch of bad-faith
+ * reports genuinely un-flags the account instead of leaving it marked for
+ * good, which is the difference between a signal and a permanent stain.
+ */
+export type ComplaintStatus = 'open' | 'upheld' | 'dismissed';
+
+/**
+ * One report filed against a landlord or caretaker.
+ *
+ * Document id is `${reporterUid}_${againstUid}`, which is how one-report-per-
+ * person-per-target is enforced by the database rather than by a query: a
+ * second report is a create over an existing document, and the rules reject
+ * it. A query-based check would race, and could be skipped entirely by writing
+ * the document by hand.
+ *
+ * Readable only by admins. The accused never sees these, not even the count —
+ * telling a landlord who reported them is how retaliation starts, and
+ * retaliation is what stops the next person reporting at all.
+ */
+export interface ComplaintDoc {
+  id: string;
+  againstUid: string;
+  againstRole: 'landlord' | 'caretaker';
+  /** Denormalised, so the queue renders without a read per complaint. */
+  againstName: string;
+  /** Pinned to the caller by rule — a complaint cannot be misattributed. */
+  reporterUid: string;
+  reporterName: string;
+  /** Where the problem happened. Null if the building was since deleted. */
+  propertyId: string | null;
+  propertyTitle: string | null;
+  category: ComplaintCategory;
+  details: string;
+  status: ComplaintStatus;
+  /** uid of the admin who upheld or dismissed it. */
+  resolvedBy: string | null;
+  resolvedNote: string | null;
+  createdAt: FirestoreTimestamp;
+  resolvedAt: FirestoreTimestamp | null;
+}
+
+/** Enough substance to act on, short enough to read a queue of them. */
+export const COMPLAINT_MIN_DETAILS = 20;
+export const COMPLAINT_MAX_DETAILS = 1000;
+
+/**
+ * Open complaints that flag an account for admin attention.
+ *
+ * A flag, never an action: crossing this surfaces the account in the queue
+ * with the evidence attached, and a human still decides. Three coordinated
+ * tenants must not be able to take a working landlord offline by themselves.
+ */
+export const COMPLAINT_THRESHOLD = 3;
+
+/** The deterministic id that makes duplicate reports impossible. */
+export const complaintId = (reporterUid: string, againstUid: string): string =>
+  `${reporterUid}_${againstUid}`;

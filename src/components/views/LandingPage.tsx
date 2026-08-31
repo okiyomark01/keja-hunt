@@ -10,7 +10,7 @@ import { HouseType } from '../../types';
 import { byName, bySize } from '../../utils/ordering';
 import {
   Search, MapPin, Home as HomeIcon, Calendar, Banknote, ShieldCheck,
-  CheckCircle2, Star, Smartphone, ArrowRight, Sparkles, ChevronDown, ChevronUp,
+  CheckCircle2, Star, Smartphone, ArrowRight, ChevronDown, ChevronUp,
   UserCheck, Lock, Award, Heart, Eye, Map, Zap, Check
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -18,7 +18,7 @@ import { motion, AnimatePresence } from 'motion/react';
 export const LandingPage: React.FC = () => {
   const {
     setActivePage, setFilterState, resetFilters, navigateToProperty,
-    filterState, siteContent, userRole, locations, houseTypes, properties, catalogueError
+    filterState, siteContent, locations, houseTypes, properties, catalogueError
   } = useApp();
 
   // Hero Search Form State
@@ -81,32 +81,16 @@ export const LandingPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors relative">
-      {/* Admin Floating Live CMS Bar */}
-      {userRole === 'admin' && (
-        <div className="sticky top-14 z-30 bg-amber-500 text-slate-950 px-4 py-2 shadow-lg flex items-center justify-between gap-3 text-xs font-bold border-b border-amber-600">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-slate-950 fill-current" />
-            <span>Admin Live CMS Mode Active — You can edit all sections, headers, footers & pages.</span>
-          </div>
-          <button
-            onClick={() => setActivePage('admin_dashboard')}
-            className="px-3 py-1 rounded-xl bg-slate-950 text-white hover:bg-slate-900 text-xs font-black transition-all shadow-md flex items-center gap-1.5 shrink-0"
-          >
-            <span>Open Website CMS Editor</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
       {/* --------------------------------------------------
           1. HERO SECTION
          -------------------------------------------------- */}
       {/* Runs up behind the header so the hero photo shows through and around
-          the bar. The extra top padding is the header's own height (h-14). */}
+          the bar. The extra top padding is the header's own height (h-14).
+          The -mt-14 is unconditional: an admin used to be exempt because the
+          live CMS bar occupied that space, so leaving the exemption behind
+          would open a header-height gap above the hero for admins only. */}
       <section
-        className={`relative flex items-center justify-center rounded-b-sm sm:rounded-b-md pt-[3.75rem] pb-4 sm:pt-16 sm:pb-6 [@media(max-height:700px)]:pt-16 [@media(max-height:700px)]:pb-4 bg-slate-950 text-white ${
-          userRole === 'admin' ? '' : '-mt-14'
-        }`}
+        className="relative flex items-center justify-center rounded-b-sm sm:rounded-b-md pt-[3.75rem] pb-4 sm:pt-16 sm:pb-6 [@media(max-height:700px)]:pt-16 [@media(max-height:700px)]:pb-4 bg-slate-950 text-white -mt-14"
       >
         {/* Background Image with Glass Overlay. The clipping that keeps the
             scaled-up photo inside the band lives here rather than on the

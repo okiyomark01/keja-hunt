@@ -8,10 +8,33 @@ import { getAuth, connectAuthEmulator, type Auth } from 'firebase/auth';
 import { getFirestore, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
 import { getStorage, connectStorageEmulator, type FirebaseStorage } from 'firebase/storage';
 
+/** Set VITE_FIREBASE_USE_EMULATOR=true in .env.local to work offline. */
+const useEmulator = import.meta.env.VITE_FIREBASE_USE_EMULATOR === 'true';
+
+/**
+ * The project the emulator suite runs under.
+ *
+ * Must match the `--project` in the emulator npm scripts and the
+ * EMULATOR_PROJECT_ID in scripts/seedEmulator.ts. The emulator namespaces data
+ * by project id, so a mismatch is not an error anywhere — the app simply talks
+ * to an empty namespace inside a populated emulator, and every screen renders
+ * as though the database were empty.
+ *
+ * That is what made `npm run dev:local` appear to do nothing: it seeds
+ * demo-keja-hunt while the browser read VITE_FIREBASE_PROJECT_ID, which for
+ * anyone who has configured a real project is keja-hunt-app. Deriving the id
+ * here rather than trusting .env.local means the two cannot drift, and the
+ * `demo-` prefix is kept because Firebase tooling treats such projects as
+ * never touching real resources.
+ */
+const EMULATOR_PROJECT_ID = 'demo-keja-hunt';
+
 const config = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  projectId: useEmulator
+    ? EMULATOR_PROJECT_ID
+    : import.meta.env.VITE_FIREBASE_PROJECT_ID,
   storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
@@ -26,9 +49,6 @@ const config = {
  * network.
  */
 export const isFirebaseConfigured = Boolean(config.apiKey && config.projectId);
-
-/** Set VITE_FIREBASE_USE_EMULATOR=true in .env.local to work offline. */
-const useEmulator = import.meta.env.VITE_FIREBASE_USE_EMULATOR === 'true';
 
 let app: FirebaseApp | null = null;
 let authInstance: Auth | null = null;

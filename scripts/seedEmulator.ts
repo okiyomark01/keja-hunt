@@ -324,6 +324,73 @@ async function seedBuilding(db: Firestore, b: BuildingSpec, bIndex: number) {
   );
 }
 
+/**
+ * A demo complaint queue: one landlord over the threshold, one caretaker under
+ * it.
+ *
+ * Seeded so the admin's enforcement screen has something to act on before a
+ * real user has reported anybody — an empty queue looks identical to a broken
+ * one. The reporter names are seeded tenants and landlords, so the ids in the
+ * document match accounts that actually exist.
+ */
+const COMPLAINTS: {
+  reporterUid: string; reporterName: string;
+  againstUid: string; againstName: string; againstRole: 'landlord' | 'caretaker';
+  propertyId: string | null; propertyTitle: string | null;
+  category: string; details: string; daysAgo: number;
+}[] = [
+  {
+    reporterUid: TENANT.uid, reporterName: TENANT.name,
+    againstUid: 'seed-ll-alice', againstName: 'Alice Njeri', againstRole: 'landlord',
+    propertyId: 'bld-karen-woods', propertyTitle: 'Karen Woods Villas',
+    category: 'illegal_fee', daysAgo: 9,
+    details: 'Asked for KSh 2,000 "viewing fee" over M-Pesa before she would let me see the house. When I asked for a receipt she stopped answering.',
+  },
+  {
+    reporterUid: 'seed-ll-peter', reporterName: 'Peter Mwangi',
+    againstUid: 'seed-ll-alice', againstName: 'Alice Njeri', againstRole: 'landlord',
+    propertyId: 'bld-karen-woods', propertyTitle: 'Karen Woods Villas',
+    category: 'misleading_listing', daysAgo: 6,
+    details: 'The photos on this listing are of a different block on the same road. The actual house has no balcony and the compound is shared with a garage.',
+  },
+  {
+    reporterUid: 'seed-ct-faith', reporterName: 'Faith Chebet',
+    againstUid: 'seed-ll-alice', againstName: 'Alice Njeri', againstRole: 'landlord',
+    propertyId: 'bld-langata-gardens', propertyTitle: 'Langata Gardens Maisonettes',
+    category: 'unresponsive', daysAgo: 2,
+    details: 'I have been the caretaker here for four months and she has not paid the water bill or answered a call since June. Tenants are asking me and I have nothing to tell them.',
+  },
+  {
+    reporterUid: TENANT.uid, reporterName: TENANT.name,
+    againstUid: 'seed-ct-john', againstName: 'John Mutiso', againstRole: 'caretaker',
+    propertyId: 'bld-umoja-terraces', propertyTitle: 'Umoja Terraces Phase 2',
+    category: 'poor_maintenance', daysAgo: 4,
+    details: 'Reported a burst pipe in the corridor three weeks ago. Nothing has been done and the stairwell now floods every time it rains.',
+  },
+];
+
+async function seedComplaints(db: Firestore) {
+  for (const c of COMPLAINTS) {
+    await db.doc(`complaints/${c.reporterUid}_${c.againstUid}`).set({
+      againstUid: c.againstUid,
+      againstRole: c.againstRole,
+      againstName: c.againstName,
+      reporterUid: c.reporterUid,
+      reporterName: c.reporterName,
+      propertyId: c.propertyId,
+      propertyTitle: c.propertyTitle,
+      category: c.category,
+      details: c.details,
+      status: 'open',
+      resolvedBy: null,
+      resolvedNote: null,
+      resolvedAt: null,
+      createdAt: daysAgo(c.daysAgo),
+    });
+  }
+  console.log(`  ${COMPLAINTS.length} complaints — Alice Njeri is over the threshold`);
+}
+
 async function main() {
   const app = initializeApp(LIVE ? liveOptions() : { projectId: PROJECT_ID });
   const auth = getAuth(app);
@@ -346,6 +413,7 @@ async function main() {
   }
   console.log('');
   for (const [i, b] of BUILDINGS.entries()) await seedBuilding(db, b, i);
+  await seedComplaints(db);
 
   const totalUnits = BUILDINGS.reduce((n, b) => n + b.units.length, 0);
   const occupied = BUILDINGS.reduce((n, b) => n + b.units.filter(u => u.status === 'Occupied').length, 0);
@@ -389,7 +457,9 @@ http://127.0.0.1:4000/auth`}
                                 added himself and is awaiting admin review
 
   OTHER
-    0700000001  admin           user directory, suspensions, review queue
+    0700000001  admin           user directory, suspensions, review queue,
+                                complaints — Alice Njeri (0700000004) arrives
+                                with 3 open complaints and is already flagged
     0700000010  tenant          browsing only
 `);
 

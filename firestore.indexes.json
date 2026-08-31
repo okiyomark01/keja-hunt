@@ -1,34 +1,94 @@
 {
   "//": [
-    "Only queries that combine fields need a declared index; single-field",
-    "equality and a lone orderBy are indexed automatically.",
+    "Composite indexes go in `indexes`; single-field indexes are automatic BUT",
+    "only at COLLECTION scope. A collectionGroup() query ordered by one field",
+    "therefore needs a fieldOverride granting that field COLLECTION_GROUP scope \u2014",
+    "it is not a composite index, and asking for one is rejected with",
+    "\"this index is not necessary, configure using single field index controls\".",
+    "That message means: put it in fieldOverrides, not that no index is needed.",
+    "Getting this wrong surfaces as a failed-precondition at runtime, never as a",
+    "deploy error.",
     "",
-    "The emulator does NOT enforce indexes, so a missing one passes every",
-    "local test and fails only against the real project. These two were",
-    "derived by reading every where()/orderBy() in src/services/firebase.",
+    "The emulator does NOT enforce indexes, so a missing one passes every local",
+    "test and fails only against the real project.",
     "",
     "  properties  publiclyVisible + createdAt  -> public browse and the live",
     "              catalogue subscription (properties.ts)",
-    "  units       floor + unitNumber           -> a building's unit list,",
-    "              ordered by floor then door number (units.ts)"
+    "  units       floor + unitNumber           -> a building's unit list",
+    "  complaints  status + createdAt           -> the admin queue (complaints.ts)",
+    "",
+    "  activity.createdAt override -> the admin's site-wide feed",
+    "              (watchAllActivity). The COLLECTION entries must be listed too:",
+    "              a fieldOverride REPLACES the automatic indexing for that field,",
+    "              so omitting them would break a single building's own trail,",
+    "              which is the landlord's audit view."
   ],
   "indexes": [
     {
       "collectionGroup": "properties",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "publiclyVisible", "order": "ASCENDING" },
-        { "fieldPath": "createdAt", "order": "DESCENDING" }
+        {
+          "fieldPath": "publiclyVisible",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
       ]
     },
     {
       "collectionGroup": "units",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "floor", "order": "ASCENDING" },
-        { "fieldPath": "unitNumber", "order": "ASCENDING" }
+        {
+          "fieldPath": "floor",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "unitNumber",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "complaints",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "activity",
+      "fieldPath": "createdAt",
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "order": "DESCENDING",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        },
+        {
+          "order": "DESCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        }
+      ]
+    }
+  ]
 }

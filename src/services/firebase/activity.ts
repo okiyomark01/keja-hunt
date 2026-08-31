@@ -14,7 +14,8 @@
  * adopts Functions.
  */
 import {
-  collection, addDoc, getDocs, query, orderBy, limit as fsLimit, serverTimestamp, onSnapshot,
+  collection, collectionGroup, addDoc, getDocs, query, orderBy, limit as fsLimit,
+  serverTimestamp, onSnapshot,
 } from 'firebase/firestore';
 import type { UserRole } from '../../types';
 import type { ActivityAction, ActivityEntry } from '../../types/backend';
@@ -71,6 +72,54 @@ export function watchActivity(
     snap => cb(snap.docs.map(d => ({ ...(d.data() as ActivityEntry), id: d.id }))),
     err => console.error('[keja-hunt] activity subscription failed:', err)
   );
+}
+
+/**
+ * Every building's trail at once, for the admin's site-wide monitor.
+ *
+ * A collection-group query, which is evaluated against its own rules block —
+ * `match /{path=**}/activity/{entryId}` — and not the nested one that governs
+ * a single building. Both exist: the nested block keeps a landlord auditing
+ * their own caretakers, this one is admin-only, and neither grants the other.
+ *
+ * It also needs a COLLECTION_GROUP-scoped index on createdAt. The emulator
+ * does not enforce indexes, so leaving that out of firestore.indexes.json
+ * passes every local test and fails only against the live project.
+ */
+export function watchAllActivity(
+  cb: (entries: ActivityEntry[]) => void,
+  max = 100,
+  onError?: (err: unknown) => void
+): () => void {
+  return onSnapshot(
+    query(collectionGroup(getDbOrThrow(), 'activity'), orderBy('createdAt', 'desc'), fsLimit(max)),
+    snap => cb(snap.docs.map(d => ({
+      ...(d.data() as ActivityEntry),
+      id: d.id,
+      // The parent building id, in case an older entry predates the
+      // denormalised propertyId field.
+      propertyId: (d.data() as ActivityEntry).propertyId ?? d.ref.parent.parent?.id ?? '',
+    }))),
+    err => {
+      // A denied or failed subscription must reach the caller. Swallowing it
+      // here leaves the feed on "Connecting…" for good, which reads as a slow
+      // network rather than as no permission — and the two need different
+      // responses from whoever is looking at it.
+      console.error('[keja-hunt] site-wide activity subscription failed:', err);
+      onError?.(err);
+    }
+  );
+}
+
+export async function listAllActivity(max = 100): Promise<ActivityEntry[]> {
+  const snap = await getDocs(
+    query(collectionGroup(getDbOrThrow(), 'activity'), orderBy('createdAt', 'desc'), fsLimit(max))
+  );
+  return snap.docs.map(d => ({
+    ...(d.data() as ActivityEntry),
+    id: d.id,
+    propertyId: (d.data() as ActivityEntry).propertyId ?? d.ref.parent.parent?.id ?? '',
+  }));
 }
 
 /** Readable one-liners, so the feed does not re-derive prose at render time. */
