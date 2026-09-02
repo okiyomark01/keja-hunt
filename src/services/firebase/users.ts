@@ -7,24 +7,57 @@
  * that can only ever fail.
  */
 import {
-  doc, getDoc, setDoc, updateDoc, onSnapshot, serverTimestamp,
+  doc, getDoc, setDoc, updateDoc, onSnapshot, serverTimestamp, writeBatch,
+  type Firestore,
 } from 'firebase/firestore';
 import type { UserRole } from '../../types';
 import type { UserDoc } from '../../types/backend';
 import { getDbOrThrow } from './app';
 import type { FirebaseUser } from './auth';
 
-const userRef = (uid: string) => doc(getDbOrThrow(), 'users', uid);
+/**
+ * The Firestore handle, defaulting to the app's own.
+ *
+ * The parameter exists so the tests can hand these functions an emulator
+ * instance carrying a specific signed-in identity, and exercise the real
+ * security rules rather than a stub that always says yes. Production callers
+ * pass nothing.
+ */
+type Db = Firestore;
 
-export async function getUser(uid: string): Promise<UserDoc | null> {
-  const snap = await getDoc(userRef(uid));
+const userRef = (db: Db, uid: string) => doc(db, 'users', uid);
+
+/**
+ * Where a phone number is looked up. The number itself is the document id, so
+ * the check is a single get with no query and no index.
+ */
+const phoneRef = (db: Db, e164: string) => doc(db, 'phoneIndex', e164);
+
+export async function getUser(uid: string, db: Db = getDbOrThrow()): Promise<UserDoc | null> {
+  const snap = await getDoc(userRef(db, uid));
   return snap.exists() ? (snap.data() as UserDoc) : null;
+}
+
+/**
+ * Does this number already have an account?
+ *
+ * Asked by the login screen before it sends anything, so it must work for a
+ * caller who has not signed in — which is why the answer lives in phoneIndex
+ * rather than in users/, where an anonymous read is refused.
+ *
+ * "Registered" means a completed profile, not merely a number Firebase has
+ * seen before. Somebody who verified a code and then abandoned the profile
+ * form has an auth record and no account, and belongs at registration.
+ */
+export async function isPhoneRegistered(e164: string, db: Db = getDbOrThrow()): Promise<boolean> {
+  const snap = await getDoc(phoneRef(db, e164));
+  return snap.exists();
 }
 
 /** Live subscription, so an admin suspending someone takes effect in their open tab. */
 export function watchUser(uid: string, cb: (user: UserDoc | null) => void): () => void {
   return onSnapshot(
-    userRef(uid),
+    userRef(getDbOrThrow(), uid),
     snap => cb(snap.exists() ? (snap.data() as UserDoc) : null),
     err => {
       console.error('[keja-hunt] user subscription failed:', err);
@@ -40,7 +73,16 @@ export interface ProfileDraft {
 }
 
 /**
- * Creates the profile after a first sign-in.
+ * What createUser needs to know about the signed-in Firebase user.
+ *
+ * Narrower than FirebaseUser because these four fields are all it reads, and a
+ * narrow parameter is what lets the tests describe an identity without
+ * fabricating the rest of an auth object.
+ */
+export type ProfileIdentity = Pick<FirebaseUser, 'uid' | 'phoneNumber' | 'email' | 'photoURL'>;
+
+/**
+ * Creates the profile after a first sign-in, and claims the number for it.
  *
  * `role` comes from the completion form and may only be tenant, landlord or
  * caretaker — the rules reject 'admin', so the check here is to fail fast with
@@ -49,32 +91,53 @@ export interface ProfileDraft {
  * `verified: false`, `status: 'active'` and the role-dependent `approved` are
  * written explicitly because the create rule requires exactly those values.
  * Omitting them, or claiming approval, is rejected.
+ *
+ * The profile and the phoneIndex entry go in one batch. They are two documents
+ * describing one fact, and the failure modes of writing them separately are
+ * both bad: a profile with no index entry is an account its owner is told does
+ * not exist every time they try to sign in, and an index entry with no profile
+ * turns a new user away from registration with "you already have an account".
+ * A batch cannot half-commit, so neither state is reachable.
  */
-export async function createUser(fbUser: FirebaseUser, draft: ProfileDraft): Promise<void> {
+export async function createUser(
+  fbUser: ProfileIdentity,
+  draft: ProfileDraft,
+  db: Db = getDbOrThrow()
+): Promise<void> {
   if (draft.role === 'admin') {
     throw new Error('Admin accounts are assigned in the Firebase console, not at registration.');
   }
 
   /*
+   * Phone is the only way in, so an account without one could never be signed
+   * into and would never appear in the index. Refusing beats writing a profile
+   * that is permanently unreachable.
+   */
+  if (!fbUser.phoneNumber) {
+    throw new Error('A verified phone number is required to create an account.');
+  }
+
+  /*
    * Never overwrite a profile that already exists.
    *
-   * This is a plain setDoc, so running it against an existing account would
-   * reset the role, clear the verified flag and reset createdAt — someone
-   * re-registering with their own number could demote themselves. The rules
-   * would refuse the write anyway, but a permission error is a poor way to
-   * learn you already have an account.
+   * The write below would otherwise reset the role, clear the verified flag
+   * and reset createdAt — someone re-registering with their own number could
+   * demote themselves. The rules would refuse it anyway, but a permission
+   * error is a poor way to learn you already have an account.
    */
-  if (await getUser(fbUser.uid)) {
+  if (await getUser(fbUser.uid, db)) {
     throw Object.assign(
       new Error('That number already has an account. Signing you in instead.'),
       { code: 'keja/already-registered' }
     );
   }
 
-  await setDoc(userRef(fbUser.uid), {
+  const batch = writeBatch(db);
+
+  batch.set(userRef(db, fbUser.uid), {
     uid: fbUser.uid,
     name: draft.name.trim(),
-    phone: fbUser.phoneNumber ?? null,
+    phone: fbUser.phoneNumber,
     email: draft.email?.trim() || fbUser.email || null,
     role: draft.role,
     photoURL: fbUser.photoURL ?? null,
@@ -89,6 +152,10 @@ export async function createUser(fbUser: FirebaseUser, draft: ProfileDraft): Pro
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
+
+  batch.set(phoneRef(db, fbUser.phoneNumber), { uid: fbUser.uid });
+
+  await batch.commit();
 }
 
 /**
@@ -109,5 +176,5 @@ export async function updateUser(uid: string, patch: EditableProfile): Promise<v
   if (Object.keys(clean).length === 0) return;
 
   clean.updatedAt = serverTimestamp();
-  await updateDoc(userRef(uid), clean);
+  await updateDoc(userRef(getDbOrThrow(), uid), clean);
 }

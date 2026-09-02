@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { friendlyError } from '../../services/firebase/errors';
 import { toE164, formatE164ForDisplay } from '../../services/firebase/auth';
+import { isPhoneRegistered } from '../../services/firebase/users';
 import { SelectDropdown } from '../common/SelectDropdown';
 import { UserRole } from '../../types';
 import { ShieldCheck, User, Phone, Mail, ArrowRight, Loader2, ShieldQuestion } from 'lucide-react';
@@ -144,6 +145,26 @@ export const RegisterPage: React.FC = () => {
 
     setBusy(true);
     try {
+      /*
+       * The mirror of the login screen's check, and the same reason: a number
+       * that already has an account should learn so before an SMS is spent,
+       * not after verifying a code.
+       *
+       * The post-verification recovery in handleVerifyAndCreate stays — it is
+       * still reachable when an account is created between this check and the
+       * code being entered, and it handles that case more kindly than an error
+       * would.
+       */
+      const e164 = toE164(phone);
+      if (e164 && (await isPhoneRegistered(e164))) {
+        addToast(
+          'That number already has an account',
+          'No code was sent. Use "Sign In Here" below to get into it.',
+          'error'
+        );
+        return;
+      }
+
       await auth.sendOtp(phone, RECAPTCHA_CONTAINER_ID);
       setOtpDigits(Array(OTP_LENGTH).fill(''));
       setStep('otp');

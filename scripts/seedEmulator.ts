@@ -35,6 +35,7 @@ import { tmpdir } from 'node:os';
 import { initializeApp, deleteApp, applicationDefault, type AppOptions } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue, type Firestore } from 'firebase-admin/firestore';
+import { ensurePhoneIndex } from './phoneIndexWrite';
 import {
   ADMIN, LANDLORDS, CARETAKERS, TENANT, OCCUPANTS, BUILDINGS,
   EXTERIORS, INTERIORS, WALKTHROUGHS,
@@ -140,6 +141,10 @@ async function seedPeople(auth: ReturnType<typeof getAuth>, db: Firestore) {
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
+
+    // The seeded cast sign in through the same login screen as everyone else,
+    // which now refuses a number it cannot find in the index.
+    await ensurePhoneIndex(db, p.phone, p.uid);
   }
   console.log(`  ${PEOPLE.length} accounts`);
 }
@@ -153,6 +158,7 @@ async function seedUserDocsOnly(db: Firestore) {
       suspendedReason: null, suspendedAt: null, suspendedBy: null,
       createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
     });
+    await ensurePhoneIndex(db, p.phone, p.uid);
   }
   console.log(`  ${PEOPLE.length} profile documents (no sign-in accounts)`);
 }

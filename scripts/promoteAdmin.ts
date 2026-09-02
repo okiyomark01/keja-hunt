@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { initializeApp, deleteApp, applicationDefault } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { ensurePhoneIndex } from './phoneIndexWrite';
 
 const ROLES = ['tenant', 'landlord', 'caretaker', 'admin'] as const;
 type Role = typeof ROLES[number];
@@ -117,6 +118,11 @@ async function main() {
     });
     console.log(`\n${snap.data()?.name ?? phone} is now ${rawRole}.\n`);
   }
+
+  // Whether the profile was just created or already existed, the number has
+  // to be findable or the login screen turns this account away before it ever
+  // sends a code.
+  await ensurePhoneIndex(db, phone, user.uid);
 
   console.log('Reload the app — the change is live immediately.\n');
   await deleteApp(app);

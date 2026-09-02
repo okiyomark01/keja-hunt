@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { initializeApp, deleteApp, applicationDefault } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { ensurePhoneIndex } from './phoneIndexWrite';
 
 const ROLES = ['landlord', 'caretaker'] as const;
 type Role = typeof ROLES[number];
@@ -85,6 +86,10 @@ async function main() {
     suspendedReason: null, suspendedAt: null, suspendedBy: null,
     createdAt: FieldValue.serverTimestamp(), ...base,
   });
+  // Same reason as promoteAdmin: an account nobody can look up is an account
+  // nobody can sign in to.
+  await ensurePhoneIndex(db, phone, user.uid);
+
   console.log(`\n${user.displayName || phone} is now a ${rawRole}.`);
 
   const buildings = await db.collection('properties').get();

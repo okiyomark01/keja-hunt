@@ -17,7 +17,8 @@
     "dev:local": "firebase emulators:exec --project demo-keja-hunt --only auth,firestore,storage --ui \"npm run seed && npm run dev\"",
     "seed:live": "tsx scripts/seedEmulator.ts --live",
     "promote": "tsx scripts/promoteAdmin.ts",
-    "grant": "tsx scripts/grantBuildings.ts"
+    "grant": "tsx scripts/grantBuildings.ts",
+    "backfill:phones": "tsx scripts/backfillPhoneIndex.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

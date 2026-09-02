@@ -97,6 +97,48 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ---- phone index ------------------------------------------------------
+
+    /**
+     * One document per registered number: id is the E.164 number, body is the
+     * uid that holds it.
+     *
+     * It exists so the login screen can tell a registered number from an
+     * unregistered one *before* it spends an SMS. Whoever asks that question
+     * has not signed in yet, so this is the one collection an anonymous
+     * visitor may read.
+     *
+     * `list` is denied, and that restriction is the reason the answer lives
+     * here rather than in users/. A collection you can only probe one number
+     * at a time tells you nothing about a number you do not already hold. A
+     * collection you can page through is a phone book.
+     */
+    match /phoneIndex/{e164} {
+      allow get: if true;
+      allow list: if false;
+
+      /*
+       * Written in the same batch as users/{uid}, so this rule is evaluated
+       * for somebody who has verified a number but does not have a profile
+       * yet. Hence signedIn() and not isActive(): isActive() reads the very
+       * document being created alongside this one, and would be false for
+       * exactly the person entitled to write here.
+       *
+       * phone_number is Firebase's own claim, filled from the number it sent
+       * the code to. Pinning the document id to it is what stops anyone
+       * claiming a number they cannot receive SMS on.
+       */
+      allow create: if signedIn()
+        && e164 == request.auth.token.phone_number
+        && request.resource.data.uid == uid()
+        && request.resource.data.keys().hasOnly(['uid']);
+
+      // A claimed number stays claimed. Either verb would let an entry be
+      // released and re-pointed at another account, which is the takeover this
+      // index would otherwise make possible.
+      allow update, delete: if false;
+    }
+
     // ---- properties (buildings) -------------------------------------------
 
     match /properties/{propertyId} {

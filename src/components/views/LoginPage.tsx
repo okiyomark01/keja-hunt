@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { friendlyError } from '../../services/firebase/errors';
 import { toE164 } from '../../services/firebase/auth';
+import { isPhoneRegistered } from '../../services/firebase/users';
 import { ShieldCheck, Lock, Smartphone, ArrowRight, Sparkles, Loader2 } from 'lucide-react';
 
 /**
@@ -99,7 +100,8 @@ export const LoginPage: React.FC = () => {
 
     // Checked here as well as in the service, because an invalid number is the
     // one failure worth catching before it costs an SMS.
-    if (!toE164(phone)) {
+    const e164 = toE164(phone);
+    if (!e164) {
       addToast('Check the number', 'Enter a Kenyan mobile number, e.g. 0712 345 678.', 'error');
       return;
     }
@@ -116,6 +118,27 @@ export const LoginPage: React.FC = () => {
 
     setBusy(true);
     try {
+      /*
+       * Ask whether the number has an account before spending an SMS on it.
+       *
+       * Firebase phone auth has no notion of sign-in versus sign-up: it would
+       * happily verify a number nobody has registered, create the auth record,
+       * and leave the app to discover afterwards that there is no profile
+       * behind it. That costs a Kenyan SMS to tell somebody their number is
+       * not registered — a fact that was knowable before the send.
+       *
+       * A lookup that throws lands in the catch below, so a failed check
+       * cannot fall through into a send.
+       */
+      if (!(await isPhoneRegistered(e164))) {
+        addToast(
+          'That number is not registered',
+          'No account uses this number yet. Use "Register Here" below to create one.',
+          'error'
+        );
+        return;
+      }
+
       // Marks this attempt as a sign-in, so verifying a number we have never
       // seen produces "not registered" rather than a registration form.
       auth.setIntent('login');
