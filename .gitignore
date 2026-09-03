@@ -13,3 +13,6 @@ coverage/
 
 # Isolated worktrees for subagent-driven execution
 .worktrees/
+
+# Subagent-driven execution scratch
+.superpowers/
