@@ -265,7 +265,7 @@ export const LandingPage: React.FC = () => {
             stacked on a phone, which pushed the first card off screen. */}
         <div className="flex items-end justify-between gap-3 mb-3">
           <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Lobby
+            Keja listings
           </h2>
           <button
             onClick={() => setActivePage('property_list')}
