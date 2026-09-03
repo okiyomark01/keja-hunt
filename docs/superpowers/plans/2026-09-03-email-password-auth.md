@@ -1777,8 +1777,8 @@ Expected: no errors.
 Run: `npm test`
 Expected: PASS. The deleted `backfillPhoneIndex.test.ts` no longer runs.
 
-Run: `npm run dev:local`, then sign in as a seeded account with `keja-hunt-dev`.
-Expected: signs in and lands on the correct dashboard for that role.
+Run: `npm run dev:local`, then sign in as `admin@keja-hunt.test` with `keja-hunt-dev`.
+Expected: signs in and lands on the admin dashboard. Open the Users tab and confirm an unapproved landlord can be approved — `setUserApproved` in `src/services/firebase/admin.ts:146` is the call behind that button, and after the production wipe this promotion path is the *only* way an admin exists at all.
 
 - [ ] **Step 6: Commit**
 
@@ -1980,6 +1980,20 @@ Expected: succeeds.
 
 Run: `npm run dev:local` and walk the whole path: register a new account → land signed in → see the verification banner → sign out → sign in again → "Forgot password?" → profile screen shows the email and the reset button. Then register a second account claiming the first's phone number and confirm the message names the number.
 
-- [ ] **Step 6: Hand over**
+- [ ] **Step 6: Confirm an admin can still be made**
 
-Report to the operator that the code is ready and the four steps in the spec's "Rollout" section are theirs: enable Email/Password in the Firebase console, `npm run wipe -- --confirm`, `npm run rules:deploy`, redeploy to Vercel with `VITE_FIREBASE_*` set.
+Run: `npm run dev:local`. Register a brand-new account through the app, then in a second terminal run `npm run promote -- <that email>` against the emulator. Reload the app and confirm the account now sees the admin dashboard.
+
+This is the step that proves the rollout is survivable. Registration cannot produce an admin — `users/{userId}` restricts `create` to `role in ['tenant', 'landlord', 'caretaker']` — so promotion from a trusted context is the only route, and the wipe deletes the existing admin along with everyone else.
+
+- [ ] **Step 7: Hand over**
+
+Report to the operator that the code is ready and the five steps in the spec's "Rollout" section are theirs:
+
+1. Enable Email/Password in the Firebase console.
+2. `npm run wipe` to review, then `npm run wipe -- --confirm`.
+3. `npm run rules:deploy`.
+4. Redeploy to Vercel with `VITE_FIREBASE_*` set.
+5. Register the admin's address through the app, then `npm run promote -- <that email>`.
+
+Call out step 5 explicitly. Until it runs there is no admin, so no landlord or caretaker can be approved and nothing can be listed.

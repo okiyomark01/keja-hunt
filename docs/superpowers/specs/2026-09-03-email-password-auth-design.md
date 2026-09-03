@@ -362,6 +362,21 @@ Performed by a person, in order. Nothing here runs as part of implementation.
 4. Redeploy to Vercel. `.env` is gitignored, so confirm the `VITE_FIREBASE_*`
    variables are set in the Vercel project or the production bundle ships
    without Firebase config.
+5. **Re-create the admin**, in two steps:
+   - Register normally through the app with the address the admin will use.
+     This produces an ordinary tenant, because the rules permit nothing else.
+   - `npm run promote -- <that email>` to set the role to admin.
+
+Step 5 is not optional and has no substitute in the UI. `users/{userId}`
+restricts `create` to `role in ['tenant', 'landlord', 'caretaker']`, so an
+admin cannot be registered, only promoted — that restriction is the reason the
+role is worth trusting, and the reason the first admin has always been made
+from a trusted context. The wipe deletes the existing admin along with
+everybody else, and until step 5 runs, no landlord or caretaker can be approved
+and the admin dashboard is unreachable.
+
+The role change lands live in an open tab: `AuthContext` subscribes to
+`users/{uid}` with `onSnapshot`, so a reload is enough.
 
 Phone sign-in can be disabled in the console afterwards. Billing stays off.
 
