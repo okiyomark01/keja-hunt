@@ -1,12 +1,12 @@
 /**
- * The phoneIndex collection exists for one question, asked by someone who is
- * not signed in yet: "does this number already have an account?"
+ * The phoneIndex collection answers one question for somebody who is not
+ * signed in yet: "does this number already have an account?"
  *
- * The login screen has to answer it *before* spending an SMS, and at that
- * moment the caller is anonymous — so unlike users/, this collection is
- * readable by everybody. That makes its write rules the whole security story:
- * an entry claims a phone number, and claiming a number you have not verified
- * would let you point somebody else's number at your own uid.
+ * It used to prove ownership too — the old create rule pinned the document id
+ * to request.auth.token.phone_number, which only phone auth supplies. Email
+ * and password issue no such claim, so ownership is no longer provable and
+ * these tests describe what is left: one account per number, entries that are
+ * well-formed, and a release valve so a typo does not burn a real number.
  */
 import { describe, it, beforeAll, afterAll, beforeEach, expect } from 'vitest';
 import { assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
@@ -25,15 +25,9 @@ const TAKEN = '+254712345678';
 const FREE = '+254733999888';
 
 const anon = () => env.unauthenticatedContext().firestore();
+/** Signed in the way email/password signs people in: no phone_number claim. */
+const asUser = (uid: string) => env.authenticatedContext(uid).firestore();
 
-/**
- * Signed in the way phone auth signs people in: the token carries the number
- * Firebase verified. The rules trust that claim and nothing else.
- */
-const asPhone = (uid: string, phone: string) =>
-  env.authenticatedContext(uid, { phone_number: phone }).firestore();
-
-/** Seeds an index entry with rules off, the way the backfill script would. */
 async function seedIndex(phone: string, uid: string): Promise<void> {
   await env.withSecurityRulesDisabled(async ctx => {
     await setDoc(doc(ctx.firestore(), 'phoneIndex', phone), { uid });
@@ -41,44 +35,32 @@ async function seedIndex(phone: string, uid: string): Promise<void> {
 }
 
 describe('phoneIndex: reading', () => {
-  it('lets an anonymous visitor look up one number, which is what the login screen does', async () => {
+  it('lets an anonymous visitor look up one number, which is what registration does', async () => {
     await seedIndex(TAKEN, TENANT);
     const snap = await assertSucceeds(getDoc(doc(anon(), 'phoneIndex', TAKEN)));
     expect(snap.exists()).toBe(true);
   });
 
-  it('answers "no account" for an unregistered number without erroring', async () => {
+  it('answers "free" for a number nobody has claimed', async () => {
     const snap = await assertSucceeds(getDoc(doc(anon(), 'phoneIndex', FREE)));
     expect(snap.exists()).toBe(false);
   });
 
-  it('refuses to list the collection, so the index cannot be scraped for numbers', async () => {
-    await seedIndex(TAKEN, TENANT);
+  it('refuses to enumerate the collection, so it is not a directory of numbers', async () => {
     await assertFails(getDocs(collection(anon(), 'phoneIndex')));
-  });
-
-  it('refuses to list it for a signed-in user too — members have no more right to the directory', async () => {
-    await seedIndex(TAKEN, TENANT);
-    await assertFails(getDocs(collection(asPhone(TENANT, TAKEN), 'phoneIndex')));
   });
 });
 
 describe('phoneIndex: claiming a number', () => {
-  it('lets someone claim the number their token says they verified', async () => {
+  it('lets a signed-in user claim a free number for themselves', async () => {
     await assertSucceeds(
-      setDoc(doc(asPhone('uid-new', FREE), 'phoneIndex', FREE), { uid: 'uid-new' })
+      setDoc(doc(asUser('uid-new'), 'phoneIndex', FREE), { uid: 'uid-new' })
     );
   });
 
-  it('refuses a number the token has not verified', async () => {
+  it('refuses an entry pointed at somebody else, which would be the takeover', async () => {
     await assertFails(
-      setDoc(doc(asPhone('uid-new', FREE), 'phoneIndex', '+254733111222'), { uid: 'uid-new' })
-    );
-  });
-
-  it('refuses an entry pointed at somebody else\'s uid', async () => {
-    await assertFails(
-      setDoc(doc(asPhone('uid-new', FREE), 'phoneIndex', FREE), { uid: LANDLORD })
+      setDoc(doc(asUser('uid-new'), 'phoneIndex', FREE), { uid: LANDLORD })
     );
   });
 
@@ -88,30 +70,47 @@ describe('phoneIndex: claiming a number', () => {
     );
   });
 
-  it('refuses to overwrite a number that is already registered', async () => {
+  it('refuses a number already claimed, which is what makes it unique', async () => {
     await seedIndex(TAKEN, TENANT);
     await assertFails(
-      setDoc(doc(asPhone('uid-thief', TAKEN), 'phoneIndex', TAKEN), { uid: 'uid-thief' })
+      setDoc(doc(asUser('uid-thief'), 'phoneIndex', TAKEN), { uid: 'uid-thief' })
     );
   });
 
-  it('refuses extra fields, so the entry stays a uid pointer and not a profile', async () => {
+  it('refuses extra fields, so the entry cannot smuggle a role', async () => {
     await assertFails(
-      setDoc(doc(asPhone('uid-new', FREE), 'phoneIndex', FREE), { uid: 'uid-new', role: 'admin' })
+      setDoc(doc(asUser('uid-new'), 'phoneIndex', FREE), { uid: 'uid-new', role: 'admin' })
+    );
+  });
+
+  it('refuses a document id that is not a Kenyan number, now that no claim vouches for it', async () => {
+    await assertFails(
+      setDoc(doc(asUser('uid-new'), 'phoneIndex', 'not-a-number'), { uid: 'uid-new' })
+    );
+  });
+
+  it('refuses a number with the wrong prefix', async () => {
+    await assertFails(
+      setDoc(doc(asUser('uid-new'), 'phoneIndex', '+254312345678'), { uid: 'uid-new' })
     );
   });
 });
 
-describe('phoneIndex: changing an entry', () => {
-  it('refuses an update, even by the owner', async () => {
+describe('phoneIndex: releasing and repointing', () => {
+  it('lets the holder release their own entry, so a typo is fixable', async () => {
     await seedIndex(TAKEN, TENANT);
-    await assertFails(
-      updateDoc(doc(asPhone(TENANT, TAKEN), 'phoneIndex', TAKEN), { uid: 'uid-someone-else' })
-    );
+    await assertSucceeds(deleteDoc(doc(asUser(TENANT), 'phoneIndex', TAKEN)));
   });
 
-  it('refuses a delete, so a number cannot be freed up and re-claimed', async () => {
+  it('refuses to let anybody else release it', async () => {
     await seedIndex(TAKEN, TENANT);
-    await assertFails(deleteDoc(doc(asPhone(TENANT, TAKEN), 'phoneIndex', TAKEN)));
+    await assertFails(deleteDoc(doc(asUser(LANDLORD), 'phoneIndex', TAKEN)));
+  });
+
+  it('refuses to repoint an entry, which is the takeover delete-then-create cannot do', async () => {
+    await seedIndex(TAKEN, TENANT);
+    await assertFails(
+      updateDoc(doc(asUser(TENANT), 'phoneIndex', TAKEN), { uid: 'uid-someone-else' })
+    );
   });
 });

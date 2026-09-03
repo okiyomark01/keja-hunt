@@ -118,25 +118,35 @@ service cloud.firestore {
       allow list: if false;
 
       /*
-       * Written in the same batch as users/{uid}, so this rule is evaluated
-       * for somebody who has verified a number but does not have a profile
-       * yet. Hence signedIn() and not isActive(): isActive() reads the very
-       * document being created alongside this one, and would be false for
-       * exactly the person entitled to write here.
+       * The old rule pinned this document id to request.auth.token.phone_number
+       * — Firebase's own claim, filled from the number it had just sent a code
+       * to. That was the ownership proof, and email/password does not issue it.
+       * Nothing can replace it: proof came from an SMS we no longer pay to send.
        *
-       * phone_number is Firebase's own claim, filled from the number it sent
-       * the code to. Pinning the document id to it is what stops anyone
-       * claiming a number they cannot receive SMS on.
+       * What is left is a uniqueness guard. The regex does the job the claim
+       * used to do for well-formedness — without it the id is attacker-chosen
+       * free text — but it cannot prove the number is yours. A signed-in user
+       * can squat an unclaimed number. That is accepted: the squatter cannot
+       * receive calls on it and cannot attach it to another account, whereas
+       * the alternative burns a real number on any typo.
        */
       allow create: if signedIn()
-        && e164 == request.auth.token.phone_number
         && request.resource.data.uid == uid()
-        && request.resource.data.keys().hasOnly(['uid']);
+        && request.resource.data.keys().hasOnly(['uid'])
+        && e164.matches('^\\+254[17][0-9]{8}$');
 
-      // A claimed number stays claimed. Either verb would let an entry be
-      // released and re-pointed at another account, which is the takeover this
-      // index would otherwise make possible.
-      allow update, delete: if false;
+      /*
+       * Release, by the holder only. Under the old rule an entry was permanent,
+       * which was right while Firebase vouched for the number. Unverified, it
+       * is a trap: a mistyped number would be unusable forever, and the person
+       * whose number it really is would be told it was taken.
+       */
+      allow delete: if signedIn() && resource.data.uid == uid();
+
+      // Repointing an entry at another uid is the takeover this collection
+      // exists to prevent. Changing a number is delete-then-create, each half
+      // authorised against the caller.
+      allow update: if false;
     }
 
     // ---- properties (buildings) -------------------------------------------
