@@ -10,3 +10,6 @@ coverage/
 # Firebase emulator artefacts
 *-debug.log
 .firebase/
+
+# Isolated worktrees for subagent-driven execution
+.worktrees/
