@@ -1,3 +1,11 @@
+> **Superseded after Task 3.** Tasks 1-3 were executed as written. The
+> identifier then changed from email to phone, and the spec was rewritten
+> around it; Tasks 4-12 below still describe the email design and were **not**
+> followed. The work they covered was completed directly against the revised
+> spec, plus an admin API the plan never anticipated. Read
+> `docs/superpowers/specs/2026-09-03-email-password-auth-design.md` for what
+> was actually built. This file is kept for the Task 1-3 record.
+
 # Email & Password Authentication Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

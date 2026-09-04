@@ -1,7 +1,8 @@
 # Replacing Phone OTP with Phone & Password
 
-**Date:** 2026-09-03 (revised 2026-09-04)
-**Status:** Revised mid-implementation — see "Revision: phone, not email"
+**Date:** 2026-09-03 (revised 2026-09-04, twice)
+**Status:** Implemented. Revised twice mid-implementation — see "Revision:
+phone, not email" and "Revision: there is a backend after all"
 **Supersedes:** the authentication half of `2026-08-28-firebase-identity-permissions-design.md`
 
 > **Revision note.** This spec was first written for an *email* + password login and
@@ -37,8 +38,9 @@ and password-reset emails are all free and unlimited on Spark.
 ## Goals
 
 1. Registration and sign-in with a **Kenyan phone number and a password**, on Spark.
-2. A forgotten password is reset **by an admin**, not by the user. Self-service
-   reset is not reachable here; see "Revision: phone, not email".
+2. A forgotten password is reset by an admin, or by the user through a contact
+   email if they saved one. The second half arrived with the backend; see
+   "Revision: there is a backend after all".
 3. Phone is the identity *and* the contact detail — typed at the login box,
    stored on the profile, shown on listings. What it no longer is, is
    *verified*: nothing proves the number reaches the person holding it.
@@ -62,13 +64,15 @@ and password-reset emails are all free and unlimited on Spark.
   reach each other, carried to Firebase's native email/password provider
   through a synthesised address.
 - **No Cloud Functions.** Same constraint as the original spec, and now also
-  the point: Functions need Blaze.
+  the point: Functions need Blaze. This does *not* mean no server — see
+  "Revision: there is a backend after all".
 - **No email verification, of any kind.** There is no address worth verifying:
   the account's is synthetic, and the optional contact address is never used
   for authentication. The verification banner planned in the first draft is
   cut.
-- **No self-service password reset.** Not a scoping decision — it is not
-  reachable on Spark with a phone identifier. See "Revision: phone, not email".
+- **No self-service password reset for a user with no email.** Superseded in
+  part: a user who saved a contact address can reset through it. One who did
+  not still needs an admin, and always will — there is nowhere to send a link.
 
 ## The central idea: the SDK already knows the difference between sign-in and sign-up
 
@@ -315,9 +319,9 @@ choice with no third option:
   afternoon. Publishing that map trades a password-reset convenience for every
   user's email address.
 
-Closing the gap needs privileged code between the phone and the mailbox, which
-means Cloud Functions, which means Blaze, which is the bill this document
-exists to avoid.
+Closing the gap needs privileged code between the phone and the mailbox. At the
+time of writing that was read as "Cloud Functions", hence Blaze, hence
+impossible. That inference was wrong and is corrected below.
 
 So reset is **admin-assisted**: the admin sets a temporary password from the
 Users tab of the admin dashboard, and tells the person out of band — by calling
@@ -509,3 +513,63 @@ Phone sign-in can be disabled in the console afterwards. Billing stays off.
 Deleting the SMS region policy and the `+254700000123` test number is not part
 of this change. They cost nothing while dormant and are the fastest way back if
 phone auth is ever restored alongside passwords.
+
+
+## Revision: there is a backend after all
+
+The section above concludes that closing the phone-to-mailbox gap needs Cloud
+Functions and therefore Blaze. The first half is right — it needs privileged
+code holding a service account — and the second half does not follow. This app
+already deploys to Vercel, whose serverless functions are free on the plan it is
+already on. "A backend needs Blaze" was true only of the backend that happened
+to be nearest to hand.
+
+So `api/` exists, deploying from the same push as the client, and three
+operations move into it. Each was previously either impossible or a script.
+
+| Endpoint | Why it cannot live in the browser |
+| --- | --- |
+| `POST /api/password-reset` | Firebase mails only the address it holds, and that address is synthetic. The link is generated server-side and delivered to the contact address instead. |
+| `POST /api/admin/set-password` | The Web SDK cannot set another user's password at all. |
+| `POST /api/admin/change-phone` | Changing the number means changing the account's address, which the Web SDK refuses in favour of a verification mail that reaches nobody. |
+
+**Authorisation is two checks, both load-bearing.** `verifyIdToken` establishes
+who the caller is; a read of `users/{uid}` establishes what they are. The role
+is never taken from the request body — a client that could name its own role
+would make the rules model decorative, which is the same reason
+`users/{userId}` forbids self-assigning `admin`. `checkRevoked` is on, because a
+suspended admin's tab can hold a valid-looking token for up to an hour and this
+is the only place that can refuse it.
+
+**What this changes about the design above.** Self-service reset exists for
+anybody who saved a contact email, and the email field's honest label is now
+"contact, and password recovery if you give us one" rather than "contact only".
+Changing a phone number is a real button in the Users tab rather than a
+paragraph explaining that only a script can do it. `scripts/resetPassword.ts`
+stays regardless: it is what works when the admin is the one locked out and
+there is nobody signed in to press the button.
+
+**What it does not change.** A user with no email still depends on an admin, and
+always will — there is no channel to send them anything. That was the cost
+stated plainly above and it is unchanged. Nothing here needs billing enabled.
+
+**What it costs.** A service account now exists as a deployment secret. It is
+set in the Vercel project and must never carry a `VITE_` prefix, which would
+inline it into the client bundle. `.env.example` says so at the point of use.
+
+**A capability that came free.** Passwords exist now, so a signed-in user can
+change their own — `reauthenticateWithCredential` then `updatePassword`, no
+server involved. That is not a nicety: admin-assisted reset hands somebody a
+temporary password, and "temporary" means nothing without a place to replace it.
+`SignInMethodsCard` is a password form again, which is what it was two designs
+ago, backed by Firebase this time rather than a SHA-256 pass in localStorage.
+
+## Rollout, revised
+
+Steps 1-5 above stand. Two additions:
+
+6. Set `FIREBASE_SERVICE_ACCOUNT` in the Vercel project — the whole
+   service-account JSON, on one line, no `VITE_` prefix.
+7. For self-service reset, set `RESEND_API_KEY` and `RESET_EMAIL_FROM` as well.
+   Leaving them unset is a supported state: the endpoint still answers
+   normally and every reset goes through an admin.
