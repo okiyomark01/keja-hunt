@@ -10,7 +10,7 @@ import { friendlyError, isPermissionDenied } from '../src/services/firebase/erro
 describe('friendlyError', () => {
   it('explains a provider that is not switched on, rather than showing the code', () => {
     const msg = friendlyError({ code: 'auth/operation-not-allowed' });
-    expect(msg).toMatch(/email sign-in is not enabled/i);
+    expect(msg).toMatch(/password sign-in is not enabled/i);
     expect(msg).not.toMatch(/auth\//);
   });
 
@@ -42,36 +42,41 @@ describe('friendlyError', () => {
   });
 });
 
-describe('friendlyError: email and password', () => {
-  it('tells somebody the address is taken, and where to go instead', () => {
+describe('friendlyError: phone and password', () => {
+  it('tells somebody the number is taken, and where to go instead', () => {
     const msg = friendlyError({ code: 'auth/email-already-in-use' });
     expect(msg).toMatch(/already has an account/i);
     expect(msg).toMatch(/log in/i);
+    // The address is synthetic and the user never typed one. Saying "email"
+    // here would send somebody looking for a field the form does not have.
+    expect(msg).not.toMatch(/email/i);
   });
 
   it('names the length when the password is too short', () => {
     expect(friendlyError({ code: 'auth/weak-password' })).toMatch(/8 characters/);
   });
 
-  it('rejects a malformed address without showing the code', () => {
+  it('reports a number that would not form an address, without saying "email"', () => {
     const msg = friendlyError({ code: 'auth/invalid-email' });
-    expect(msg).toMatch(/email address/i);
+    expect(msg).toMatch(/phone number/i);
+    expect(msg).not.toMatch(/email/i);
     expect(msg).not.toMatch(/auth\//);
   });
 
   /*
    * The three codes below are the same event as far as a user is concerned and
    * must stay indistinguishable: separate messages would tell an attacker
-   * which addresses have accounts. Recent Firebase projects collapse the first
-   * two into invalid-credential anyway, so mapping all three keeps the message
-   * stable whether or not email-enumeration protection is on.
+   * which numbers have accounts, and a Kenyan mobile is nine digits behind two
+   * known prefixes. Recent Firebase projects collapse the first two into
+   * invalid-credential anyway, so mapping all three keeps the message stable
+   * whether or not email-enumeration protection is on.
    */
   it.each([
     'auth/user-not-found',
     'auth/wrong-password',
     'auth/invalid-credential',
   ])('gives %s the same message, so it cannot be used to enumerate accounts', (code) => {
-    expect(friendlyError({ code })).toBe('Email or password is incorrect.');
+    expect(friendlyError({ code })).toBe('Phone number or password is incorrect.');
   });
 
   it('no longer claims SMS is unavailable — there is no SMS', () => {

@@ -1,26 +1,57 @@
 /**
- * The two pure helpers guarding the email/password door.
+ * The pure helpers guarding the phone/password door.
  *
- * Neither talks to Firebase, and both are the kind of thing that looks
- * obviously correct and is not: an address that differs only in case would
- * otherwise become a second account its owner cannot see.
+ * None of them talk to Firebase, and phoneToLoginEmail is the kind of thing
+ * that looks obviously correct and is not: it is half of every account's key,
+ * so a number that produced two different addresses on two screens would be
+ * two accounts its owner cannot tell apart.
  */
 import { describe, it, expect } from 'vitest';
 import {
-  normalizeEmail, validatePassword, MIN_PASSWORD_LENGTH,
+  phoneToLoginEmail, loginEmailToPhone, validatePassword, MIN_PASSWORD_LENGTH,
 } from '../src/services/firebase/auth';
 
-describe('normalizeEmail', () => {
-  it('lowercases, so Mark@Example.com and mark@example.com are one account', () => {
-    expect(normalizeEmail('Mark@Example.com')).toBe('mark@example.com');
+describe('phoneToLoginEmail', () => {
+  it('derives the account address from an E164 number', () => {
+    expect(phoneToLoginEmail('+254712345678')).toBe('254712345678@users.keja-hunt.app');
   });
 
-  it('trims the whitespace a phone keyboard adds after autocomplete', () => {
-    expect(normalizeEmail('  mark@example.com ')).toBe('mark@example.com');
+  it('gives the same address for every form of the same number', () => {
+    const canonical = phoneToLoginEmail('+254712345678');
+    for (const written of ['0712345678', '254712345678', '+254 712 345 678', '0712 345 678']) {
+      expect(phoneToLoginEmail(written)).toBe(canonical);
+    }
   });
 
-  it('leaves an already-clean address alone', () => {
-    expect(normalizeEmail('mark@example.com')).toBe('mark@example.com');
+  it('drops the plus, which is not legal in the local part of an address', () => {
+    expect(phoneToLoginEmail('0712345678')).not.toMatch(/\+/);
+  });
+
+  it('refuses a half-typed number rather than minting an address for it', () => {
+    expect(phoneToLoginEmail('071234')).toBeNull();
+    expect(phoneToLoginEmail('')).toBeNull();
+    // 2xx is not a Kenyan mobile prefix; toE164 is what rejects it.
+    expect(phoneToLoginEmail('0212345678')).toBeNull();
+  });
+});
+
+describe('loginEmailToPhone', () => {
+  it('reads the number back out, so the completion form can show it', () => {
+    expect(loginEmailToPhone('254712345678@users.keja-hunt.app')).toBe('+254712345678');
+  });
+
+  it('round-trips every accepted way of writing a number', () => {
+    const email = phoneToLoginEmail('0712345678');
+    expect(loginEmailToPhone(email)).toBe('+254712345678');
+  });
+
+  it('returns null for a real address, which is never a sign-in address', () => {
+    expect(loginEmailToPhone('mark@example.com')).toBeNull();
+  });
+
+  it('returns null when there is no address at all', () => {
+    expect(loginEmailToPhone(null)).toBeNull();
+    expect(loginEmailToPhone(undefined)).toBeNull();
   });
 });
 

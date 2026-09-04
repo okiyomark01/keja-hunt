@@ -15,8 +15,6 @@ import {
   signInWithPhoneNumber,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
-  sendEmailVerification,
-  sendPasswordResetEmail,
   signOut as fbSignOut,
   onAuthStateChanged,
   type ConfirmationResult,
@@ -153,13 +151,54 @@ export function watchAuthState(cb: (user: FirebaseUser | null) => void): () => v
 export const MIN_PASSWORD_LENGTH = 8;
 
 /**
- * Firebase preserves the case of an address it stores but matches
- * case-insensitively when signing in. Left alone, that asymmetry produces an
- * account somebody cannot log into and cannot see why. Normalising once, at
- * the edge, is what keeps one address one account.
+ * The right-hand side of every account's address.
+ *
+ * It must never change once accounts exist. It is half of the key Firebase
+ * stores them under, so editing it does not migrate anybody — it orphans
+ * everybody at once, with no way back except editing it again.
+ *
+ * It is not a real mail host and is not meant to be one. Nothing is ever sent
+ * to these addresses; see phoneToLoginEmail.
  */
-export function normalizeEmail(raw: string): string {
-  return raw.trim().toLowerCase();
+const LOGIN_EMAIL_DOMAIN = 'users.keja-hunt.app';
+
+/**
+ * '+254712345678' → '254712345678@users.keja-hunt.app'.
+ *
+ * Firebase has no phone-and-password provider, so the number is carried to the
+ * email/password one through an address synthesised from it. This function is
+ * the hinge the whole design turns on, and being pure is the point: the login
+ * box can turn what somebody typed into the identifier Firebase wants with no
+ * lookup, no round trip, and no public map of numbers to addresses.
+ *
+ * The address is never displayed. A user who sees one is looking at a bug.
+ *
+ * Returns null for anything that is not a valid Kenyan mobile, so a half-typed
+ * number cannot become a real account under a mangled address.
+ */
+export function phoneToLoginEmail(rawPhone: string): string | null {
+  const e164 = toE164(rawPhone);
+  if (!e164) return null;
+  return `${e164.slice(1)}@${LOGIN_EMAIL_DOMAIN}`;
+}
+
+/**
+ * The number an account signs in with, read back out of its address.
+ *
+ * The completion form needs this. On the 'incomplete' path the credential
+ * already exists and its address encodes the number, so the number is fixed —
+ * the form shows it rather than inviting an edit it could not honour.
+ */
+export function loginEmailToPhone(email: string | null | undefined): string | null {
+  if (!email) return null;
+  const [local, domain] = email.split('@');
+  if (domain !== LOGIN_EMAIL_DOMAIN) return null;
+  return toE164(local);
+}
+
+/** Raised before Firebase is reached, so one code covers both rejection points. */
+function invalidPhoneError(): Error {
+  return Object.assign(new Error('Invalid phone'), { code: 'auth/invalid-phone-number' });
 }
 
 /** Returns the sentence to show, or null when the password is acceptable. */
@@ -173,34 +212,26 @@ export function validatePassword(password: string): string | null {
 
 /**
  * Creates the credential. Note what this does *not* do: write a profile. That
- * is a second, separate operation, and the gap between them is why
- * AuthStatus still has an 'incomplete' state.
+ * is a second, separate operation, and the gap between them is why AuthStatus
+ * still has an 'incomplete' state.
  */
-export async function registerWithEmail(email: string, password: string): Promise<FirebaseUser> {
-  const cred = await createUserWithEmailAndPassword(
-    getAuthOrThrow(), normalizeEmail(email), password
-  );
+export async function registerWithPhone(rawPhone: string, password: string): Promise<FirebaseUser> {
+  const email = phoneToLoginEmail(rawPhone);
+  if (!email) throw invalidPhoneError();
+  const cred = await createUserWithEmailAndPassword(getAuthOrThrow(), email, password);
   return cred.user;
 }
 
 /**
- * Signs in an existing account, and only an existing account — unlike the
- * phone flow it replaces, this never creates one. That is why the app no
- * longer has to record which door somebody came through.
+ * Signs in an existing account, and only an existing account — unlike the OTP
+ * flow it replaces, where verifying a number nobody had seen simply created it.
+ * That is why the app no longer has to record which door somebody came through.
  */
-export async function signInWithEmail(email: string, password: string): Promise<FirebaseUser> {
-  const cred = await signInWithEmailAndPassword(
-    getAuthOrThrow(), normalizeEmail(email), password
-  );
+export async function signInWithPhone(rawPhone: string, password: string): Promise<FirebaseUser> {
+  const email = phoneToLoginEmail(rawPhone);
+  if (!email) throw invalidPhoneError();
+  const cred = await signInWithEmailAndPassword(getAuthOrThrow(), email, password);
   return cred.user;
-}
-
-export async function sendVerificationEmail(user: FirebaseUser): Promise<void> {
-  await sendEmailVerification(user);
-}
-
-export async function sendPasswordReset(email: string): Promise<void> {
-  await sendPasswordResetEmail(getAuthOrThrow(), normalizeEmail(email));
 }
 
 export type { ConfirmationResult, FirebaseUser };

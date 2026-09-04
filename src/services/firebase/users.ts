@@ -13,7 +13,7 @@ import {
 import type { UserRole } from '../../types';
 import type { UserDoc } from '../../types/backend';
 import { getDbOrThrow } from './app';
-import type { FirebaseUser } from './auth';
+import { toE164, type FirebaseUser } from './auth';
 
 /**
  * The Firestore handle, defaulting to the app's own.
@@ -68,6 +68,13 @@ export function watchUser(uid: string, cb: (user: UserDoc | null) => void): () =
 
 export interface ProfileDraft {
   name: string;
+  /**
+   * The number as typed at registration, in any accepted form. It arrives here
+   * from a form field rather than from a token claim: nothing verifies it any
+   * more, because nothing sends an SMS to it any more.
+   */
+  phone: string;
+  /** Optional contact address. Never the address the account signs in under. */
   email: string | null;
   role: UserRole;
 }
@@ -75,11 +82,15 @@ export interface ProfileDraft {
 /**
  * What createUser needs to know about the signed-in Firebase user.
  *
- * Narrower than FirebaseUser because these four fields are all it reads, and a
+ * Narrower than FirebaseUser because these three fields are all it reads, and a
  * narrow parameter is what lets the tests describe an identity without
  * fabricating the rest of an auth object.
+ *
+ * `phoneNumber` is deliberately absent. Under email/password it is always null,
+ * and the number now comes from the draft; keeping the field would invite a
+ * read that silently returns nothing.
  */
-export type ProfileIdentity = Pick<FirebaseUser, 'uid' | 'phoneNumber' | 'email' | 'photoURL'>;
+export type ProfileIdentity = Pick<FirebaseUser, 'uid' | 'email' | 'photoURL'>;
 
 /**
  * Creates the profile after a first sign-in, and claims the number for it.
@@ -109,12 +120,17 @@ export async function createUser(
   }
 
   /*
-   * Phone is the only way in, so an account without one could never be signed
-   * into and would never appear in the index. Refusing beats writing a profile
-   * that is permanently unreachable.
+   * The number is still the identity — it is what the login box takes and what
+   * a listing shows — so a profile without a well-formed one could never be
+   * signed into and would never appear in the index. Refusing beats writing a
+   * profile that is permanently unreachable.
    */
-  if (!fbUser.phoneNumber) {
-    throw new Error('A verified phone number is required to create an account.');
+  const e164 = toE164(draft.phone);
+  if (!e164) {
+    throw Object.assign(
+      new Error('That phone number does not look right.'),
+      { code: 'auth/invalid-phone-number' }
+    );
   }
 
   /*
@@ -137,8 +153,10 @@ export async function createUser(
   batch.set(userRef(db, fbUser.uid), {
     uid: fbUser.uid,
     name: draft.name.trim(),
-    phone: fbUser.phoneNumber,
-    email: draft.email?.trim() || fbUser.email || null,
+    phone: e164,
+    // Contact only. fbUser.email is the synthetic sign-in address and must
+    // never leak into the profile, where the UI would show it to somebody.
+    email: draft.email?.trim() || null,
     role: draft.role,
     photoURL: fbUser.photoURL ?? null,
     // Tenants browse and nothing more, so they need no vetting. Landlords and
@@ -153,7 +171,7 @@ export async function createUser(
     updatedAt: serverTimestamp(),
   });
 
-  batch.set(phoneRef(db, fbUser.phoneNumber), { uid: fbUser.uid });
+  batch.set(phoneRef(db, e164), { uid: fbUser.uid });
 
   await batch.commit();
 }
@@ -162,8 +180,12 @@ export async function createUser(
  * The only fields a user may change about themselves. The signature is the
  * allow-list — role, verified and status are not expressible here, which
  * mirrors the update rule rather than restating it in prose.
+ *
+ * `phone` left this list when the number became half of the credential.
+ * Changing it means changing the account's Firebase address, which no browser
+ * client can do; it is an admin operation now. See the admin API.
  */
-export type EditableProfile = Partial<Pick<UserDoc, 'name' | 'email' | 'phone' | 'photoURL'>>;
+export type EditableProfile = Partial<Pick<UserDoc, 'name' | 'email' | 'photoURL'>>;
 
 export async function updateUser(uid: string, patch: EditableProfile): Promise<void> {
   // Blank strings would wipe a good value with a bad one; the existing app
@@ -171,7 +193,6 @@ export async function updateUser(uid: string, patch: EditableProfile): Promise<v
   const clean: Record<string, unknown> = {};
   if (patch.name?.trim()) clean.name = patch.name.trim();
   if (patch.email !== undefined) clean.email = patch.email?.trim() || null;
-  if (patch.phone !== undefined) clean.phone = patch.phone || null;
   if (patch.photoURL !== undefined) clean.photoURL = patch.photoURL;
   if (Object.keys(clean).length === 0) return;
 
