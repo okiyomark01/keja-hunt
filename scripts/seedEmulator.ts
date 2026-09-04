@@ -36,6 +36,7 @@ import { initializeApp, deleteApp, applicationDefault, type AppOptions } from 'f
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue, type Firestore } from 'firebase-admin/firestore';
 import { ensurePhoneIndex } from './phoneIndexWrite';
+import { phoneToLoginEmail } from '../shared/phone';
 import {
   ADMIN, LANDLORDS, CARETAKERS, TENANT, OCCUPANTS, BUILDINGS,
   EXTERIORS, INTERIORS, WALKTHROUGHS,
@@ -116,12 +117,30 @@ function unitPhotos(i: number): string[] {
 const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
 
+/**
+ * What every seeded account signs in with. Long enough to pass validation,
+ * obvious enough that nobody mistakes it for a secret.
+ */
+const SEED_PASSWORD = 'keja-hunt-demo';
+
 async function seedPeople(auth: ReturnType<typeof getAuth>, db: Firestore) {
   for (const p of PEOPLE) {
     // Recreated from scratch so re-running the seed is idempotent.
     await auth.deleteUser(p.uid).catch(() => undefined);
+    /*
+     * Created the way the app creates people: an address derived from the
+     * number, plus a password. phoneNumber is deliberately not set — no
+     * account in production has one, and a seeded cast that did would let a
+     * lookup work locally and fail live.
+     *
+     * The password is the same for everybody and is printed below. This runs
+     * against the emulator, or against a project being seeded on purpose.
+     */
     await auth.createUser({
-      uid: p.uid, phoneNumber: p.phone, email: p.email, displayName: p.name,
+      uid: p.uid,
+      email: phoneToLoginEmail(p.phone)!,
+      password: SEED_PASSWORD,
+      displayName: p.name,
     });
 
     await db.doc(`users/${p.uid}`).set({
@@ -443,11 +462,10 @@ to make it an admin. For signing in AS the demo cast, use the emulator:
   : `
 Sign-in accounts were NOT created: Firebase Auth is not enabled on this
 project yet. The people below exist as profile records so listings carry real
-names, but nobody can sign in until you enable Authentication (Blaze plan).`}`
+names, but nobody can sign in until you enable Email/Password authentication.`}`
   : `
-Sign in at http://localhost:5173 with any of these. The Auth emulator sends no
-SMS — read the code from the terminal running the emulators, or from
-http://127.0.0.1:4000/auth`}
+Sign in at http://localhost:5173 with any of these numbers.
+The password for every seeded account is: ${SEED_PASSWORD}`}
 
   LANDLORDS
     0700000002  Grace Wanjiku   3 blocks — Kilimani, Westlands, South B

@@ -18,6 +18,7 @@ import { initializeApp, deleteApp, applicationDefault } from 'firebase-admin/app
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { ensurePhoneIndex } from './phoneIndexWrite';
+import { toE164, phoneToLoginEmail } from '../shared/phone';
 
 const ROLES = ['tenant', 'landlord', 'caretaker', 'admin'] as const;
 type Role = typeof ROLES[number];
@@ -33,14 +34,6 @@ if (!rawPhone) {
 if (!ROLES.includes(rawRole as Role)) {
   console.error(`\nUnknown role "${rawRole}". Use one of: ${ROLES.join(', ')}\n`);
   process.exit(1);
-}
-
-/** '0712345678' or '+254712345678' → '+254712345678'. */
-function toE164(raw: string): string | null {
-  const digits = raw.replace(/\D/g, '');
-  const local = digits.startsWith('254') ? digits.slice(3) : digits.replace(/^0/, '');
-  if (local.length !== 9 || !/^[17]/.test(local)) return null;
-  return `+254${local}`;
 }
 
 const phone = toE164(rawPhone);
@@ -77,7 +70,14 @@ async function main() {
   const auth = getAuth(app);
   const db = getFirestore(app);
 
-  const user = await auth.getUserByPhoneNumber(phone).catch(() => null);
+  /*
+   * Looked up by the derived address, not by phoneNumber.
+   *
+   * The account is an email/password one now — the number is carried in its
+   * address and the Auth record's phoneNumber field is empty on every account.
+   * getUserByPhoneNumber would find nobody, forever.
+   */
+  const user = await auth.getUserByEmail(phoneToLoginEmail(phone)!).catch(() => null);
   if (!user) {
     console.error(
       `\nNo account with ${phone}.\n` +

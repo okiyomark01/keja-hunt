@@ -18,6 +18,7 @@ import { initializeApp, deleteApp, applicationDefault } from 'firebase-admin/app
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { ensurePhoneIndex } from './phoneIndexWrite';
+import { toE164, phoneToLoginEmail } from '../shared/phone';
 
 const ROLES = ['landlord', 'caretaker'] as const;
 type Role = typeof ROLES[number];
@@ -28,13 +29,6 @@ if (!rawPhone || !ROLES.includes(rawRole as Role)) {
   console.error('\nUsage: npm run grant -- <phone> <landlord|caretaker>');
   console.error('   e.g. npm run grant -- 0712345678 caretaker\n');
   process.exit(1);
-}
-
-function toE164(raw: string): string | null {
-  const digits = raw.replace(/\D/g, '');
-  const local = digits.startsWith('254') ? digits.slice(3) : digits.replace(/^0/, '');
-  if (local.length !== 9 || !/^[17]/.test(local)) return null;
-  return `+254${local}`;
 }
 
 const phone = toE164(rawPhone);
@@ -65,7 +59,13 @@ async function main() {
   const auth = getAuth(app);
   const db = getFirestore(app);
 
-  const user = await auth.getUserByPhoneNumber(phone).catch(() => null);
+  /*
+   * Looked up by the derived address, not by phoneNumber. The account is an
+   * email/password one now — the number lives in its address and the Auth
+   * record's phoneNumber field is empty on every account, so
+   * getUserByPhoneNumber would find nobody, forever.
+   */
+  const user = await auth.getUserByEmail(phoneToLoginEmail(phone)!).catch(() => null);
   if (!user) {
     console.error(`\nNo account with ${phone}. Sign in through the app once, then run this again.\n`);
     process.exitCode = 1;

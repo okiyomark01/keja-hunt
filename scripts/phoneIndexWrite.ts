@@ -3,11 +3,11 @@
  *
  * The admin scripts create profiles that the browser never could — the first
  * admin, a landlord granted every building, the seeded cast. Each of those is
- * an account somebody signs into, so each needs its number claimed, or the
- * login screen will tell them they are not registered.
+ * an account somebody signs into, so each needs its number claimed, or
+ * registration will tell the next person the number is free when it is not.
  *
- * Separate from phoneIndexPlan.ts on purpose: that module decides, this one
- * writes, and only this one needs firebase-admin.
+ * Its refusal to repoint an existing entry now matches the client rules
+ * exactly, which allow create and delete but never update.
  */
 import type { Firestore } from 'firebase-admin/firestore';
 
