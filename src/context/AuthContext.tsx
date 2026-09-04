@@ -4,7 +4,7 @@ import type { UserDoc } from '../types/backend';
 import { isFirebaseConfigured, getAuthOrThrow } from '../services/firebase/app';
 import {
   watchAuthState, signOutUser, formatE164ForDisplay, toE164,
-  registerWithPhone, signInWithPhone, loginEmailToPhone,
+  registerWithPhone, signInWithPhone, loginEmailToPhone, changePassword,
   type FirebaseUser,
 } from '../services/firebase/auth';
 import {
@@ -63,6 +63,9 @@ interface AuthContextValue {
    * profile — so no screen can half-complete it.
    */
   register: (phone: string, password: string, draft: Omit<ProfileDraft, 'phone'>) => Promise<void>;
+
+  /** Reauthenticates with the current password, then replaces it. */
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
 
   completeProfile: (draft: ProfileDraft) => Promise<void>;
   updateProfile: (patch: EditableProfile) => Promise<void>;
@@ -164,6 +167,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await createUser(user, { ...draft, phone: e164 });
     },
 
+
+    changePassword,
 
     completeProfile: async (draft) => {
       /*

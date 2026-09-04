@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { ProfilePhotoPicker } from '../common/ProfilePhotoPicker';
 import { SignInMethodsCard } from '../common/SignInMethodsCard';
-import { PasswordCard } from '../common/PasswordCard';
 import { BackBar } from '../common/BackBar';
 import { ShieldCheck, CheckCircle2, Edit3, X, Check } from 'lucide-react';
 
@@ -133,11 +132,21 @@ export const ProfilePage: React.FC = () => {
               <div className="space-y-1 text-xs">
                 <div className="text-slate-400 font-medium">Phone Number</div>
                 <div className="font-bold text-slate-900 dark:text-white">{currentUser.phone}</div>
+                {backendLive && (
+                  <div className="text-[10px] text-slate-400">You sign in with this. An admin can change it.</div>
+                )}
               </div>
               <div className="space-y-1 text-xs">
                 <div className="text-slate-400 font-medium">Account Status</div>
+                {/*
+                  * This said "Verified User" while an SMS was proving the
+                  * number. Nothing proves it now — the project cannot pay for
+                  * SMS — so the badge would be claiming something no longer
+                  * true of anybody. Active is a fact the document actually
+                  * holds.
+                  */}
                 <div className="font-bold text-emerald-600 flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Verified User
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Active
                 </div>
               </div>
               <div className="space-y-1 text-xs">
@@ -153,7 +162,6 @@ export const ProfilePage: React.FC = () => {
         {/* With a backend there is no password; the card lists linked sign-in
             methods instead. The local-mode prototype keeps the old one. */}
         <SignInMethodsCard />
-        {!backendLive && <PasswordCard />}
 
       </div>
     </div>

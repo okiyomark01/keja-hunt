@@ -1,5 +1,5 @@
 /**
- * Sign-in. One route in: a verified Kenyan phone number.
+ * Sign-in. One route in: a Kenyan phone number and a password.
  *
  * Phone is the identity this product is built on — it is how tenants,
  * landlords and caretakers already identify each other, and it is what a
@@ -7,17 +7,20 @@
  * been removed: a second identity that carries no phone number left accounts
  * that could not be contacted about the very houses they were enquiring on.
  *
- * Verifying a number returns no name and no role, so a first-time caller
- * always continues to profile completion. See AuthContext's 'incomplete'.
+ * What the number no longer is, is *verified*. Proving it meant an SMS, an SMS
+ * meant Blaze, and the billing account behind this project is closed. Firebase
+ * has no phone-and-password provider either, so the number is carried to the
+ * email/password one through an address synthesised from it — see
+ * phoneToLoginEmail, which is the hinge the whole module turns on.
  */
 import {
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  reauthenticateWithCredential,
+  updatePassword,
+  EmailAuthProvider,
   signOut as fbSignOut,
   onAuthStateChanged,
-  type ConfirmationResult,
   type User as FirebaseUser,
 } from 'firebase/auth';
 import { getAuthOrThrow } from './app';
@@ -44,98 +47,7 @@ export function formatE164ForDisplay(e164: string): string {
   return m ? `+254 ${m[1]} ${m[2]} ${m[3]}` : e164;
 }
 
-let verifier: RecaptchaVerifier | null = null;
-/** Which container the cached verifier was built against. */
-let verifierContainerId: string | null = null;
-let verifierElement: HTMLElement | null = null;
-
-/**
- * Firebase requires a reCAPTCHA to send an SMS. 'invisible' means no puzzle
- * for the user in the normal case; Google still challenges traffic it distrusts.
- *
- * The verifier is reused rather than rebuilt per attempt — rebuilding leaves
- * orphaned widgets in the DOM and breaks the second send. But it is only safe
- * to reuse while it still belongs to the element on screen, and two things
- * break that:
- *
- *   - The login and register screens each mount their own container. Handing
- *     the register screen a verifier bound to the login screen's div fails
- *     with an opaque auth/invalid-app-credential.
- *   - Leaving a screen and coming back mounts a *new* div with the same id.
- *     The cached verifier still points at the old, detached one.
- *
- * So the cache is keyed on the container id and validated against the live
- * element before it is trusted.
- */
-export function ensureRecaptcha(containerId: string): RecaptchaVerifier {
-  const element = document.getElementById(containerId);
-
-  const stale =
-    verifier !== null &&
-    (verifierContainerId !== containerId ||
-      verifierElement !== element ||
-      (element !== null && !element.isConnected));
-
-  if (stale) resetRecaptcha();
-  if (verifier) return verifier;
-
-  verifier = new RecaptchaVerifier(getAuthOrThrow(), containerId, { size: 'invisible' });
-  verifierContainerId = containerId;
-  verifierElement = element;
-  return verifier;
-}
-
-/**
- * Discards the verifier so the next send builds a fresh one. Call after a
- * failed attempt: a consumed or errored reCAPTCHA cannot be reused, and
- * without this the retry fails for a reason the user cannot act on.
- */
-export function resetRecaptcha(): void {
-  try {
-    verifier?.clear();
-  } catch {
-    // Already torn down with the DOM node. Nothing to recover.
-  }
-
-  /*
-   * grecaptcha refuses to render twice into the same element — "reCAPTCHA has
-   * already been rendered in this element" — so after any failure every retry
-   * dies for a different and more confusing reason than the original.
-   *
-   * Emptying the node is not enough: grecaptcha keys its registry on the
-   * element object, not its contents, so the same node stays "rendered" even
-   * when empty. The caller has to mount a genuinely new element, which is what
-   * the changing React key on the container div does. This just drops our
-   * handles so the next ensureRecaptcha builds against whatever is there now.
-   */
-
-  verifier = null;
-  verifierContainerId = null;
-  verifierElement = null;
-}
-
-/**
- * Sends the SMS. The returned handle is what confirmOtp needs, so the caller
- * holds it between the two steps of the login screen.
- */
-export async function sendOtp(rawPhone: string, recaptchaContainerId: string): Promise<ConfirmationResult> {
-  const e164 = toE164(rawPhone);
-  if (!e164) throw Object.assign(new Error('Invalid phone'), { code: 'auth/invalid-phone-number' });
-  try {
-    return await signInWithPhoneNumber(getAuthOrThrow(), e164, ensureRecaptcha(recaptchaContainerId));
-  } catch (err) {
-    resetRecaptcha();
-    throw err;
-  }
-}
-
-export async function confirmOtp(confirmation: ConfirmationResult, code: string): Promise<FirebaseUser> {
-  const credential = await confirmation.confirm(code.trim());
-  return credential.user;
-}
-
 export async function signOutUser(): Promise<void> {
-  resetRecaptcha();
   await fbSignOut(getAuthOrThrow());
 }
 
@@ -234,4 +146,29 @@ export async function signInWithPhone(rawPhone: string, password: string): Promi
   return cred.user;
 }
 
-export type { ConfirmationResult, FirebaseUser };
+/**
+ * Replaces the password on the signed-in account.
+ *
+ * Firebase refuses updatePassword on a session that is not recent, so the
+ * current password is not merely a confirmation prompt — it is what
+ * reauthenticates. Asking for it also means a borrowed unlocked phone cannot
+ * lock its owner out of their own account.
+ *
+ * This is the other half of admin-assisted reset. An admin sets a temporary
+ * password and says it down the phone; without somewhere to change it,
+ * "temporary" would be a word with nothing behind it.
+ */
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  const user = getAuthOrThrow().currentUser;
+  if (!user?.email) throw new Error('Sign in first.');
+
+  await reauthenticateWithCredential(
+    user, EmailAuthProvider.credential(user.email, currentPassword)
+  );
+  await updatePassword(user, newPassword);
+}
+
+export type { FirebaseUser };
