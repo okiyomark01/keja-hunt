@@ -10,7 +10,7 @@
  * This is the same trust path that already approves landlords and caretakers,
  * so it adds a responsibility the admin already carries rather than a new one.
  */
-import { adminAuth, requireAdmin, readBody, HttpError } from '../_lib/admin';
+import { adminAuth, requireAdmin, readBody, HttpError } from '../_lib/admin.js';
 
 /** Firebase's own floor is 6; the app's forms say 8 and this agrees with them. */
 const MIN_PASSWORD_LENGTH = 8;

@@ -9,6 +9,12 @@
  *
  * Nothing here imports anything. That is what lets the Firebase client SDK,
  * firebase-admin and plain tsx scripts all use it.
+ *
+ * It lives under api/ rather than in a neutral shared/ because of how the
+ * functions are deployed: a serverless function is compiled from this
+ * directory, and a module outside it is not guaranteed to exist at runtime.
+ * The browser and the scripts can reach in from anywhere, so the dependency
+ * points this way round — the constrained consumer wins.
  */
 
 /**

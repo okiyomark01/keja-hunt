@@ -14,8 +14,8 @@
  * So it is one operation here, over three writes, in an order chosen so that an
  * interruption leaves a state somebody can still sign in from.
  */
-import { adminAuth, adminDb, requireAdmin, readBody, HttpError } from '../_lib/admin';
-import { toE164, phoneToLoginEmail } from '../../shared/phone';
+import { adminAuth, adminDb, requireAdmin, readBody, HttpError } from '../_lib/admin.js';
+import { toE164, phoneToLoginEmail } from '../_lib/phone.js';
 
 interface Req { method?: string; headers: Record<string, unknown>; body?: unknown }
 interface Res { status: (code: number) => Res; json: (body: unknown) => void }

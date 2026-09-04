@@ -36,7 +36,7 @@ import { initializeApp, deleteApp, applicationDefault, type AppOptions } from 'f
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue, type Firestore } from 'firebase-admin/firestore';
 import { ensurePhoneIndex } from './phoneIndexWrite';
-import { phoneToLoginEmail } from '../shared/phone';
+import { phoneToLoginEmail } from '../api/_lib/phone';
 import {
   ADMIN, LANDLORDS, CARETAKERS, TENANT, OCCUPANTS, BUILDINGS,
   EXTERIORS, INTERIORS, WALKTHROUGHS,

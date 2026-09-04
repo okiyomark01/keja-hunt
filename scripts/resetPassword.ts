@@ -13,7 +13,7 @@
  */
 import { getAuth } from 'firebase-admin/auth';
 import { adminApp, closeAdminApp, cleanupCredentials } from './adminApp';
-import { phoneToLoginEmail, formatE164ForDisplay, toE164 } from '../shared/phone';
+import { phoneToLoginEmail, formatE164ForDisplay, toE164 } from '../api/_lib/phone';
 
 /** Firebase's floor is 6; the app's forms say 8 and this agrees with them. */
 const MIN_PASSWORD_LENGTH = 8;

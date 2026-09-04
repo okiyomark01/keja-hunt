@@ -11,9 +11,9 @@
  * authenticate, which is what makes the response shape matter more than the
  * work: see below.
  */
-import { adminAuth, adminDb, readBody } from './_lib/admin';
-import { sendResetEmail, MailNotConfigured } from './_lib/mail';
-import { phoneToLoginEmail } from '../shared/phone';
+import { adminAuth, adminDb, readBody } from './_lib/admin.js';
+import { sendResetEmail, MailNotConfigured } from './_lib/mail.js';
+import { phoneToLoginEmail } from './_lib/phone.js';
 
 interface Req { method?: string; headers: Record<string, unknown>; body?: unknown }
 interface Res {

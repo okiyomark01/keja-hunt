@@ -24,7 +24,7 @@
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { adminApp, closeAdminApp, cleanupCredentials, liveProjectId } from './adminApp';
-import { phoneToLoginEmail, formatE164ForDisplay, toE164 } from '../shared/phone';
+import { phoneToLoginEmail, formatE164ForDisplay, toE164 } from '../api/_lib/phone';
 
 const CONFIRMED = process.argv.includes('--confirm');
 

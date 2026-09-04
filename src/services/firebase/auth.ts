@@ -31,8 +31,8 @@ import { getAuthOrThrow } from './app';
  */
 export {
   toE164, formatE164ForDisplay, phoneToLoginEmail, loginEmailToPhone,
-} from '../../../shared/phone';
-import { phoneToLoginEmail } from '../../../shared/phone';
+} from '../../../api/_lib/phone';
+import { phoneToLoginEmail } from '../../../api/_lib/phone';
 
 export async function signOutUser(): Promise<void> {
   await fbSignOut(getAuthOrThrow());

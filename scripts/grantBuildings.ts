@@ -18,7 +18,7 @@ import { initializeApp, deleteApp, applicationDefault } from 'firebase-admin/app
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { ensurePhoneIndex } from './phoneIndexWrite';
-import { toE164, phoneToLoginEmail } from '../shared/phone';
+import { toE164, phoneToLoginEmail } from '../api/_lib/phone';
 
 const ROLES = ['landlord', 'caretaker'] as const;
 type Role = typeof ROLES[number];
