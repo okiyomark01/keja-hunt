@@ -1,8 +1,14 @@
-# Replacing Phone OTP with Email & Password
+# Replacing Phone OTP with Phone & Password
 
-**Date:** 2026-09-03
-**Status:** Draft — awaiting review
+**Date:** 2026-09-03 (revised 2026-09-04)
+**Status:** Revised mid-implementation — see "Revision: phone, not email"
 **Supersedes:** the authentication half of `2026-08-28-firebase-identity-permissions-design.md`
+
+> **Revision note.** This spec was first written for an *email* + password login and
+> Tasks 1–3 were implemented against it. After those landed, the identifier was
+> changed to *phone* + password. Sections below are updated in place; the
+> "Revision: phone, not email" section records what changed, what it costs, and
+> why the alternative is not reachable on the Spark plan.
 
 ## Problem
 
@@ -30,11 +36,12 @@ and password-reset emails are all free and unlimited on Spark.
 
 ## Goals
 
-1. Registration and sign-in with an email address and a password, on Spark.
-2. Password reset by email, so a forgotten password is self-service.
-3. Phone survives as a **profile** field — still required, still shown on
-   listings, still format-checked — because it remains how a tenant reaches a
-   landlord. It is simply no longer verified by anything.
+1. Registration and sign-in with a **Kenyan phone number and a password**, on Spark.
+2. A forgotten password is reset **by an admin**, not by the user. Self-service
+   reset is not reachable here; see "Revision: phone, not email".
+3. Phone is the identity *and* the contact detail — typed at the login box,
+   stored on the profile, shown on listings. What it no longer is, is
+   *verified*: nothing proves the number reaches the person holding it.
 4. `phoneIndex` keeps enforcing one account per number, under a rule that is
    actually satisfiable without a `phone_number` token claim.
 5. The security model is unchanged: role still lives in Firestore, still cannot
@@ -51,12 +58,17 @@ and password-reset emails are all free and unlimited on Spark.
   the design and every section below assumes it.
 - **No phone auth fallback.** The OTP path is deleted, not disabled. Keeping it
   would mean keeping the reCAPTCHA machinery for a flow that cannot run.
-- **No usernames.** The identifier is an email address, so Firebase's native
-  provider does the work and password reset has somewhere to go.
+- **No usernames.** The identifier is the phone number people already use to
+  reach each other, carried to Firebase's native email/password provider
+  through a synthesised address.
 - **No Cloud Functions.** Same constraint as the original spec, and now also
   the point: Functions need Blaze.
-- **No email-verification gate.** Verification is sent and surfaced, never
-  enforced. See "Email verification is a nudge, not a gate".
+- **No email verification, of any kind.** There is no address worth verifying:
+  the account's is synthetic, and the optional contact address is never used
+  for authentication. The verification banner planned in the first draft is
+  cut.
+- **No self-service password reset.** Not a scoping decision — it is not
+  reachable on Spark with a phone identifier. See "Revision: phone, not email".
 
 ## The central idea: the SDK already knows the difference between sign-in and sign-up
 
@@ -96,17 +108,24 @@ Added:
 
 | Function | Wraps |
 | --- | --- |
-| `registerWithEmail(email, password)` | `createUserWithEmailAndPassword` |
-| `signInWithEmail(email, password)` | `signInWithEmailAndPassword` |
-| `sendVerificationEmail(user)` | `sendEmailVerification` |
-| `sendPasswordReset(email)` | `sendPasswordResetEmail` |
-| `normalizeEmail(raw)` | `raw.trim().toLowerCase()` |
+| `phoneToLoginEmail(e164)` | pure: `+254712345678` → `254712345678@users.keja-hunt.app` |
+| `registerWithPhone(rawPhone, password)` | `createUserWithEmailAndPassword` on the derived address |
+| `signInWithPhone(rawPhone, password)` | `signInWithEmailAndPassword` on the derived address |
 | `validatePassword(pw)` | returns an error string or `null` |
 
-`normalizeEmail` runs on every path that accepts an address. Firebase treats the
-local part as case-sensitive on write but matches case-insensitively on sign-in,
-which is the kind of asymmetry that produces an account somebody cannot log into
-and cannot see why. Normalising once, at the edge, closes it.
+`phoneToLoginEmail` is the hinge of the whole design, and it is deliberately
+trivial: `toE164` first, then strip the `+` and append the domain. Being pure
+and deterministic is what lets the login box produce Firebase's identifier from
+what somebody typed, with no lookup and no round trip. It is never displayed —
+a user who sees `254712345678@users.keja-hunt.app` is looking at a bug.
+
+Both wrappers run their input through `toE164` and reject a malformed number
+before touching Firebase, so a half-typed number cannot become a real account
+under a mangled address.
+
+The `LOGIN_EMAIL_DOMAIN` constant is `users.keja-hunt.app` and must never
+change once accounts exist: it is half of every account's primary key, and
+editing it orphans every account at once.
 
 `validatePassword` enforces a minimum of 8 characters — the same `MIN_LENGTH`
 the deleted `PasswordCard` used, and Firebase's own floor is 6. The check is
@@ -119,22 +138,19 @@ Removed from the interface: `sendOtp`, `confirmOtp`, `awaitingOtp`, `cancelOtp`,
 
 Added:
 
-- `register(email, password, draft: ProfileDraft)` — performs the whole
-  five-step sequence below, so a screen cannot half-complete it.
-- `signIn(email, password)`
-- `resetPassword(email)`
-- `resendVerification()`
-- `emailVerified: boolean`
+- `register(rawPhone, password, draft: ProfileDraft)` — performs the whole
+  sequence below, so a screen cannot half-complete it.
+- `signIn(rawPhone, password)`
+
+Not added, and deliberately: `resetPassword`, `resendVerification` and
+`emailVerified` all appeared in the first draft and are cut. There is no
+address to send to and none to verify, so each would have been a method that
+compiles, runs, and silently achieves nothing.
 
 Unchanged and still required: `status`, `fbUser`, `profile`, `role`,
 `isSuspended`, `suspensionReason`, `displayPhone`, `completeProfile`,
 `updateProfile`, `setAvatar`, `signOut`. `completeProfile` is what the
 `incomplete` recovery screen calls, so it outlives the flow it was written for.
-
-`emailVerified` is deliberately *not* named `verified`. `UserDoc.verified`
-already exists and means "an admin has vetted this person" — a trust badge the
-rules let only an admin write. Conflating the two would be a security-relevant
-naming collision, so the Firebase flag keeps the longer name.
 
 `AuthStatus` keeps all four states. `incomplete` earns its place for a new
 reason, described next.
@@ -145,17 +161,17 @@ Creating an account is two operations that cannot be made atomic from a browser:
 the Auth credential, then the `users/{uid}` document. A Cloud Function could
 join them; Functions need Blaze; we are here because of Blaze.
 
-So registration is a single form — name, email, password, confirm, phone, role —
-that performs:
+So registration is a single form — name, phone, password, confirm, role, and an
+optional contact email — that performs:
 
 1. Validate locally, including `toE164(phone)`.
 2. `isPhoneRegistered(e164)` — a `get` on `phoneIndex/{e164}` — to check the
    number is free. This runs before the credential exists, so it is an
    anonymous read, which is why `allow get: if true` stays. The function keeps
    its name and signature; only its callers change.
-3. `createUserWithEmailAndPassword`.
+3. `registerWithPhone(phone, password)`, which derives the synthetic address
+   and calls `createUserWithEmailAndPassword`.
 4. `createUser(...)` — one batch writing `users/{uid}` and `phoneIndex/{e164}`.
-5. `sendEmailVerification`, fire-and-forget.
 
 Step 4 failing leaves a credential with no profile. That state is already
 modelled: `AuthContext` reports `incomplete`, and `App.tsx:65` already routes
@@ -163,9 +179,15 @@ modelled: `AuthContext` reports `incomplete`, and `App.tsx:65` already routes
 `completing` flag. The recovery path for the new flow is machinery the old flow
 built. It needed rewired copy, not new architecture.
 
-Step 5 failing is ignored on purpose. A verification email that did not send is
-not a reason to refuse an account that otherwise exists, and the profile screen
-offers "resend".
+There is no fifth step. The first draft ended with a fire-and-forget
+`sendEmailVerification`; with a synthetic address there is nothing to verify
+and nowhere to send.
+
+**Completion mode cannot ask for the phone.** On the `incomplete` path the
+credential already exists, and its address encodes the number — so the number
+is fixed, and the completion form shows it read-only rather than inviting an
+edit that could not be honoured. It reads the number back out of the account
+address rather than trusting a form field.
 
 **On the step-2 race.** Two people registering the same number at the same
 instant both pass the check. The batch closes it, not the check: `phoneIndex`
@@ -232,32 +254,100 @@ the alternative is a permanently unusable number after any typo.
 
 `users/{userId}` rules are unchanged.
 
-## Changing a phone number must move the index
+## Changing a phone number is an admin operation
 
-`updateUser` currently writes `phone` as a plain field. With the index
-enforcing uniqueness and permitting release, a phone change becomes a batch:
-delete the old `phoneIndex` entry, create the new one, update the profile. All
-three authorised as the owner, and atomic, so the index cannot drift from the
-profile it describes. This is the mechanism that makes the "owner may release"
-rule reachable from the UI rather than theoretical.
+The first draft had the owner change their own number, with `changePhone`
+batching *delete old index entry → create new → update profile*. Under a phone
+identifier that is no longer possible from the browser.
 
-## Email verification is a nudge, not a gate
+The number is now half of the account's Firebase address. Changing it means
+calling `updateEmail`, which current Firebase SDKs refuse in favour of
+`verifyBeforeUpdateEmail` — and that sends a confirmation link to the *new*
+address, which is synthetic and reaches nobody. The change would never
+complete. Worse, a client that moved the `phoneIndex` entry and the profile
+without moving the account address would leave somebody signing in with their
+old number while the whole app displays their new one.
 
-Verification is sent at registration and resendable from the profile, but
-nothing is withheld pending it. An unverified account sees a dismissible banner,
-following `SuspensionBanner`'s existing pattern.
+So changing a number joins password reset on the admin's side, where the Admin
+SDK can set the address directly and skip verification. One operation, three
+writes, done from a trusted context:
 
-The reasoning: a hard gate trades a real, certain cost against a speculative
-one. The certain cost is drop-off at signup plus a dependency on email
-deliverability to Kenyan inboxes, which is not something this project controls.
-The speculative benefit is preventing junk addresses. The app's actual trust
-boundary is elsewhere and already built — `approved` holds landlords and
-caretakers back from listing until an admin clears them, and that gate is
-enforced in rules by a human decision rather than by a click in an inbox.
+1. `auth.updateUser(uid, { email: phoneToLoginEmail(newPhone) })`
+2. delete the old `phoneIndex` entry, create the new one
+3. update `users/{uid}.phone`
 
-The accepted risk is a mistyped address: password reset then has nowhere to go.
-Mitigated by a confirm-password field, by showing the address back on the
-profile screen, and by the banner naming the address it is trying to reach.
+`EditableProfile` therefore loses `phone` as well, and the profile screen shows
+the number as read-only with a line saying who can change it. A user editing
+their own name, contact email and photo is unchanged.
+
+This is the second capability the phone identifier costs, and it comes from the
+same root as the first: the login identifier and the contact detail are now the
+same string, so anything that edits it edits the credential.
+
+## Revision: phone, not email
+
+The identifier is a Kenyan phone number. Firebase has no phone+password
+provider, so the account's email is **synthesised from the number** and never
+shown to anybody:
+
+    +254712345678  ->  254712345678@users.keja-hunt.app
+
+`registerWithPhone` and `signInWithPhone` derive that string and call
+`createUserWithEmailAndPassword` / `signInWithEmailAndPassword` behind it. The
+derivation is pure and deterministic, which is the whole reason this works: the
+login box can turn what somebody typed into the address Firebase needs without
+asking the server anything.
+
+### Why there is no self-service password reset
+
+Firebase Auth holds exactly one email address per account, and
+`sendPasswordResetEmail` will only send to *that* address. That produces a
+choice with no third option:
+
+- **Phone login** needs the account address to be derivable from the number, so
+  it must be the synthetic one. Reset mail sent there goes nowhere. A "recovery
+  email" stored beside it is inert text — Firebase will not send to an address
+  it does not hold.
+- **Working reset** needs the account address to be the person's real one. But
+  then the login box cannot derive it from a typed number without a public
+  phone→email map. `phoneIndex` is world-readable by design, and Kenyan mobile
+  numbers are nine digits behind two known prefixes — enumerable in an
+  afternoon. Publishing that map trades a password-reset convenience for every
+  user's email address.
+
+Closing the gap needs privileged code between the phone and the mailbox, which
+means Cloud Functions, which means Blaze, which is the bill this document
+exists to avoid.
+
+So reset is **admin-assisted**: the admin sets a temporary password from the
+Users tab of the admin dashboard, and tells the person out of band — by calling
+the number that is already on their profile. This is the same trust path the
+product already uses to approve landlords and caretakers, so it adds a
+responsibility the admin already carries rather than a new one.
+
+Email is still collected at registration, still optional, and now honestly
+labelled as **contact information**, not recovery. Nothing automated sends to
+it.
+
+### What this costs, stated plainly
+
+An admin who is unavailable is a user who cannot get back in. That is a real
+regression against email login, accepted deliberately: it is the price of not
+requiring an email address from tenants who do not have one, on a project that
+cannot pay for SMS.
+
+### What phoneIndex is now for
+
+Firebase enforces one-account-per-address on the synthetic email, so **the
+uniqueness guarantee no longer rests on `phoneIndex`** — it rests on Firebase,
+automatically, and cannot be bypassed by a client.
+
+`phoneIndex` is kept anyway, doing a smaller job: it answers "is this number
+already registered?" for an anonymous visitor, so registration can say so in a
+sentence instead of surfacing `auth/email-already-in-use` — a code that would
+otherwise say "email" to somebody who typed a phone number. It is a
+readability convenience with a rules contract already built and tested, not the
+security boundary it was under phone OTP.
 
 ## Screens
 
@@ -271,19 +361,35 @@ the enumeration oracle the error mapping below avoids creating.
 `incomplete`, minus the `intent`-conditional banner.
 
 **`SignInMethodsCard`** — currently exists to explain that keja-hunt has no
-password. Rewritten to show the email address, its verification state, and a
-"Send me a reset link" action.
+password. Rewritten to show the phone number you sign in with, and to say that
+a forgotten password is reset by an admin. No self-service action, because
+there is none to offer; a button that could not work would be worse than the
+sentence.
 
 **`PasswordCard.tsx`** — deleted. Unreferenced by the Firebase path, and its own
 comments describe its localStorage SHA-256 as demo-grade. Its real replacement
 is Firebase's reset flow, not a revival.
 
-**New — `EmailVerificationBanner`**, modelled on `SuspensionBanner`.
+**New — nothing.** The first draft added an `EmailVerificationBanner`; with no
+address to verify it has no job, and it is cut rather than repurposed.
+
+**`UsersManager`** (admin dashboard) gains a "Reset password" action, which is
+now the only route back in for somebody locked out.
 
 ## Error messages
 
 Added to `errors.ts`: `auth/email-already-in-use`, `auth/invalid-email`,
 `auth/weak-password`, `auth/missing-password`.
+
+Because the address is synthetic, two of those codes reach a user who never
+typed an email and must not mention one. `auth/email-already-in-use` means
+*that phone number already has an account*, and `auth/invalid-email` means the
+number failed to form a valid address — a bug, not user error. Their copy says
+so.
+
+Likewise the credential message is **"Phone number or password is
+incorrect."**, not "Email or password". The three-code collapse behind it is
+unchanged and still load-bearing.
 
 Removed, being unreachable once the OTP path is gone:
 `auth/invalid-verification-code`, `auth/code-expired`, `auth/captcha-check-failed`,
@@ -294,14 +400,19 @@ validated. The `operation-not-allowed` region special-case goes with the SMS
 region policy it explains.
 
 One deliberate collapse: `auth/user-not-found`, `auth/wrong-password` and
-`auth/invalid-credential` all map to a single **"Email or password is
-incorrect."** Distinguishing them tells an attacker which addresses have
+`auth/invalid-credential` all map to a single **"Phone number or password is
+incorrect."** Distinguishing them tells an attacker which numbers have
 accounts. Recent Firebase projects return `auth/invalid-credential` for both
 cases anyway with email-enumeration protection on, so mapping all three keeps
 the message stable across that setting.
 
-For the same reason `resetPassword` always reports "If that address has an
-account, a reset link is on its way", regardless of outcome.
+The protection matters more here than it did under email login: a Kenyan mobile
+number is nine digits behind two known prefixes, so a login form that
+distinguished "no such account" from "wrong password" would be a usable
+subscriber-enumeration oracle. `isPhoneRegistered` reveals the same fact
+deliberately at registration, but it is scoped to one number per read and
+cannot be listed, which is a different exposure from an oracle that answers on
+every login attempt.
 
 The existing fallback behaviour — show the raw code for anything unmapped — is
 kept. Its comment is right that a generic message "is true of every failure and
@@ -309,12 +420,20 @@ useful for none of them", and this change introduces codes nobody has hit yet.
 
 ## Scripts
 
-`promoteAdmin` and `grantBuildings` take an email instead of a phone, resolving
-through `getAuth().getUserByEmail()` rather than a `phoneIndex` lookup.
+`promoteAdmin` and `grantBuildings` **keep taking a phone number** — the first
+draft switched them to email and that change is now cancelled. What changes is
+one line each: `getUserByPhoneNumber(phone)` becomes
+`getUserByEmail(phoneToLoginEmail(phone))`, because the account is keyed on the
+derived address and no longer carries a real `phoneNumber` field.
 
-`seedEmulator` creates its cast with `email` + `password` instead of
-`phoneNumber`, and still calls `ensurePhoneIndex` so seeded profiles hold their
-numbers.
+`seedEmulator` creates its cast with the derived address plus a password, and
+still calls `ensurePhoneIndex` so seeded profiles hold their numbers.
+
+**New — `scripts/resetPassword.ts`.** The operator half of admin-assisted
+reset: takes a phone number and a new password, resolves the account through
+the derived address, and calls `auth.updateUser(uid, { password })`. The admin
+dashboard button is the same operation for the common case; the script is what
+works when the admin is the one locked out.
 
 Deleted: `backfillPhoneIndex.ts`, `phoneIndexPlan.ts`, and
 `tests/backfillPhoneIndex.test.ts`. The backfill was a one-time migration onto
@@ -337,13 +456,18 @@ Rewritten: `phoneindex.rules.test.ts` against the new rules — create requires 
 matching `uid` and a well-formed E164 id, create is refused when the entry
 exists, delete succeeds for the owner and fails for anyone else, update fails
 for everyone. `users.service.test.ts` against the new `ProfileDraft` (phone from
-the form) and `ProfileIdentity` (no `phoneNumber`), plus the phone-change batch
-moving the index entry.
+the form) and `ProfileIdentity` (no `phoneNumber`).
+
+The owner-delete rule from Task 1 now has no client caller — changing a number
+is an admin operation. It is kept rather than tightened: the rule is already
+written and tested, it is what lets an admin's own account release an entry,
+and a `delete` restricted to the uid the entry names grants nobody anything
+they could not already do by other means.
 
 Updated: `errors.test.ts` for the new mapping, including that all three
 credential-failure codes collapse to one message.
 
-New: unit tests for `normalizeEmail` and `validatePassword`.
+New: unit tests for `phoneToLoginEmail` and `validatePassword`.
 
 Deleted: `backfillPhoneIndex.test.ts`.
 
@@ -363,9 +487,9 @@ Performed by a person, in order. Nothing here runs as part of implementation.
    variables are set in the Vercel project or the production bundle ships
    without Firebase config.
 5. **Re-create the admin**, in two steps:
-   - Register normally through the app with the address the admin will use.
+   - Register normally through the app with the phone number the admin will use.
      This produces an ordinary tenant, because the rules permit nothing else.
-   - `npm run promote -- <that email>` to set the role to admin.
+   - `npm run promote -- <that phone>` to set the role to admin.
 
 Step 5 is not optional and has no substitute in the UI. `users/{userId}`
 restricts `create` to `role in ['tenant', 'landlord', 'caretaker']`, so an
