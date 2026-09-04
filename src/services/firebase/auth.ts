@@ -24,28 +24,15 @@ import {
   type User as FirebaseUser,
 } from 'firebase/auth';
 import { getAuthOrThrow } from './app';
-
-/**
- * '0712345678', '254712345678' or '+254 712 345 678' → '+254712345678'.
- *
- * Returns null for anything that is not nine digits after the country code, so
- * a half-typed number is never sent to Firebase — the SDK would reject it with
- * an opaque error, and an SMS to a wrong number costs money.
+/*
+ * Re-exported rather than defined here. The API and the scripts need the same
+ * derivation and cannot import a module that pulls in the Firebase client SDK,
+ * so it lives in shared/ — one definition of an address that must never drift.
  */
-export function toE164(raw: string): string | null {
-  const digits = raw.replace(/\D/g, '');
-  const local = digits.startsWith('254') ? digits.slice(3) : digits.replace(/^0/, '');
-  if (local.length !== 9) return null;
-  // Kenyan mobile prefixes are 1xx (Airtel/Faiba) and 7xx (Safaricom et al).
-  if (!/^[17]/.test(local)) return null;
-  return `+254${local}`;
-}
-
-/** '+254712345678' → '+254 712 345 678', for display only. */
-export function formatE164ForDisplay(e164: string): string {
-  const m = /^\+254(\d{3})(\d{3})(\d{3})$/.exec(e164);
-  return m ? `+254 ${m[1]} ${m[2]} ${m[3]}` : e164;
-}
+export {
+  toE164, formatE164ForDisplay, phoneToLoginEmail, loginEmailToPhone,
+} from '../../../shared/phone';
+import { phoneToLoginEmail } from '../../../shared/phone';
 
 export async function signOutUser(): Promise<void> {
   await fbSignOut(getAuthOrThrow());
@@ -61,52 +48,6 @@ export function watchAuthState(cb: (user: FirebaseUser | null) => void): () => v
  * the MIN_LENGTH the retired PasswordCard used.
  */
 export const MIN_PASSWORD_LENGTH = 8;
-
-/**
- * The right-hand side of every account's address.
- *
- * It must never change once accounts exist. It is half of the key Firebase
- * stores them under, so editing it does not migrate anybody — it orphans
- * everybody at once, with no way back except editing it again.
- *
- * It is not a real mail host and is not meant to be one. Nothing is ever sent
- * to these addresses; see phoneToLoginEmail.
- */
-const LOGIN_EMAIL_DOMAIN = 'users.keja-hunt.app';
-
-/**
- * '+254712345678' → '254712345678@users.keja-hunt.app'.
- *
- * Firebase has no phone-and-password provider, so the number is carried to the
- * email/password one through an address synthesised from it. This function is
- * the hinge the whole design turns on, and being pure is the point: the login
- * box can turn what somebody typed into the identifier Firebase wants with no
- * lookup, no round trip, and no public map of numbers to addresses.
- *
- * The address is never displayed. A user who sees one is looking at a bug.
- *
- * Returns null for anything that is not a valid Kenyan mobile, so a half-typed
- * number cannot become a real account under a mangled address.
- */
-export function phoneToLoginEmail(rawPhone: string): string | null {
-  const e164 = toE164(rawPhone);
-  if (!e164) return null;
-  return `${e164.slice(1)}@${LOGIN_EMAIL_DOMAIN}`;
-}
-
-/**
- * The number an account signs in with, read back out of its address.
- *
- * The completion form needs this. On the 'incomplete' path the credential
- * already exists and its address encodes the number, so the number is fixed —
- * the form shows it rather than inviting an edit it could not honour.
- */
-export function loginEmailToPhone(email: string | null | undefined): string | null {
-  if (!email) return null;
-  const [local, domain] = email.split('@');
-  if (domain !== LOGIN_EMAIL_DOMAIN) return null;
-  return toE164(local);
-}
 
 /** Raised before Firebase is reached, so one code covers both rejection points. */
 function invalidPhoneError(): Error {
