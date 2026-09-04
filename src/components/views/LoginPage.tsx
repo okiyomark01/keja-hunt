@@ -148,7 +148,10 @@ export const LoginPage: React.FC = () => {
                   <input
                     type="tel"
                     required
-                    autoComplete="tel"
+                    name="phone"
+                    id="reset-phone"
+                    inputMode="tel"
+                    autoComplete="username"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="0712 345 678"
@@ -190,7 +193,18 @@ export const LoginPage: React.FC = () => {
                 <input
                   type="tel"
                   required
-                  autoComplete="tel"
+                  name="phone"
+                  id="login-phone"
+                  inputMode="tel"
+                  /*
+                   * 'username', not 'tel'. The number is the account
+                   * identifier here, and 'tel' told the password manager this
+                   * was a contact detail — so it skipped the field as a
+                   * username, and filled it with whatever username it already
+                   * had for this origin. On a site that used to sign in with
+                   * an email, that is an email, in the phone box.
+                   */
+                  autoComplete="username"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="0712 345 678"
@@ -206,6 +220,8 @@ export const LoginPage: React.FC = () => {
                 <input
                   type="password"
                   required
+                  name="password"
+                  id="login-password"
                   // Tells a password manager this is the sign-in field, not a
                   // new password, so it offers the saved one instead of
                   // proposing a fresh one.

@@ -208,7 +208,13 @@ export const RegisterPage: React.FC = () => {
             <input
               type="tel"
               required={!completing}
-              autoComplete="tel"
+              name="phone"
+              id="register-phone"
+              inputMode="tel"
+              // The identifier being created, not a contact detail — so a
+              // password manager saves this number against the new password
+              // rather than offering an address from some older account.
+              autoComplete="username"
               placeholder="0712 345 678"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
@@ -234,6 +240,8 @@ export const RegisterPage: React.FC = () => {
                 <input
                   type="password"
                   required
+                  name="new-password"
+                  id="register-password"
                   autoComplete="new-password"
                   placeholder="At least 8 characters"
                   value={password}
@@ -247,6 +255,8 @@ export const RegisterPage: React.FC = () => {
                 <input
                   type="password"
                   required
+                  name="confirm-password"
+                  id="register-confirm"
                   autoComplete="new-password"
                   placeholder="Type it again"
                   value={confirm}
