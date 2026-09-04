@@ -65,12 +65,6 @@ export const RegisterPage: React.FC = () => {
     return null;
   };
 
-  const routeToDashboard = () => {
-    if (role === 'landlord') setActivePage('landlord_dashboard');
-    else if (role === 'caretaker') setActivePage('caretaker_dashboard');
-    else setActivePage('tenant_dashboard');
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -81,10 +75,7 @@ export const RegisterPage: React.FC = () => {
     if (!backendLive) {
       login(role, { name: fullName, email, phone });
       addToast('Account Registered!', `Account created! Mode set to ${role.toUpperCase()}.`, 'success');
-      if (role === 'tenant') setActivePage('tenant_dashboard');
-      else if (role === 'landlord') setActivePage('landlord_dashboard');
-      else if (role === 'caretaker') setActivePage('caretaker_dashboard');
-      else setActivePage('admin_dashboard');
+      setActivePage('home');
       return;
     }
 
@@ -103,7 +94,14 @@ export const RegisterPage: React.FC = () => {
         await auth.register(phone, password, { name: fullName, email: email || null, role });
       }
       addToast('Welcome to keja-hunt', `Your account is ready — you are set up as a ${role}.`, 'success');
-      routeToDashboard();
+      /*
+       * Home, not the dashboard for the role just chosen. Somebody who has
+       * finished a signup form has not yet said what they want to do — and a
+       * landlord who lands on an empty listings manager learns less about this
+       * product than one who lands on the houses it is full of. The dashboard
+       * is a tap away in the header.
+       */
+      setActivePage('home');
     } catch (err) {
       /*
        * Signing up with a number that already has a profile is not an error

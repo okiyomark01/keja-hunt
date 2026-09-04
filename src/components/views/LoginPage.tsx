@@ -7,7 +7,7 @@ import { requestPasswordReset } from '../../services/api/account';
 import { ShieldCheck, Lock, Smartphone, ArrowRight, Loader2, ArrowLeft } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
-  const { setActivePage, addToast, backendLive, currentUser, login } = useApp();
+  const { setActivePage, addToast, backendLive, login } = useApp();
   const auth = useAuth();
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -57,12 +57,8 @@ export const LoginPage: React.FC = () => {
     // prototype it was. Without this the local build cannot be signed into at
     // all, because getAuthOrThrow throws.
     if (!backendLive) {
-      const role = currentUser.role;
       login(undefined, { phone });
-      if (role === 'tenant') setActivePage('tenant_dashboard');
-      else if (role === 'landlord') setActivePage('landlord_dashboard');
-      else if (role === 'caretaker') setActivePage('caretaker_dashboard');
-      else setActivePage('admin_dashboard');
+      setActivePage('home');
       return;
     }
 
@@ -107,19 +103,22 @@ export const LoginPage: React.FC = () => {
   };
 
   /**
-   * Sends a returning user to their dashboard once the profile has loaded.
+   * Leaves the login screen once the session is real.
    *
-   * This cannot happen in the submit handler: at that moment the user document
-   * has not been read yet, so the role is not known and every sign-in would
-   * land on the tenant dashboard.
+   * Everybody lands on the home page, whatever their role. Signing in is not
+   * on its own a statement about what somebody came to do — a landlord may
+   * well be here to look at listings — and the dashboards are one tap away in
+   * the header for the times when it is.
+   *
+   * Still an effect rather than a line in the submit handler. The profile
+   * document has not been read at the moment the credential resolves, so a
+   * first-time account is still 'incomplete' then; waiting for 'ready' is what
+   * keeps this from fighting App's own routing to the completion form.
    */
   useEffect(() => {
     if (!backendLive || auth.status !== 'ready') return;
-    if (auth.role === 'landlord') setActivePage('landlord_dashboard');
-    else if (auth.role === 'caretaker') setActivePage('caretaker_dashboard');
-    else if (auth.role === 'admin') setActivePage('admin_dashboard');
-    else setActivePage('tenant_dashboard');
-  }, [backendLive, auth.status, auth.role, setActivePage]);
+    setActivePage('home');
+  }, [backendLive, auth.status, setActivePage]);
 
   return (
     <div className="flex-1 bg-slate-50 dark:bg-slate-950 py-6 flex items-center justify-center transition-colors px-4">
