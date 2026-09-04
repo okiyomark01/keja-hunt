@@ -303,3 +303,42 @@
     font-size: 16px;
   }
 }
+
+/*
+ * Autofill, wearing the app's colours instead of Chrome's.
+ *
+ * Chrome paints a filled field with its own background and text colour and
+ * will not let a normal `background-color` override it. Left alone, a saved
+ * credential turns the login box into a pale blue slab with heavy dark text —
+ * visibly not the field beside it, and close to unreadable in dark mode, where
+ * Chrome keeps painting a light background under white-ish text.
+ *
+ * The inset shadow is the standard way through: it is drawn over the
+ * user-agent background but under the text, so a large spread repaints the
+ * whole field. `-webkit-text-fill-color` is the matching escape for the text,
+ * which ignores `color` in this state.
+ *
+ * The transition delay is the other half of the trick. Chrome re-applies its
+ * own styling on interaction, and a delay measured in hours means the
+ * repaint never visibly happens.
+ */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+  /* slate-50, matching the fields these appear on. */
+  box-shadow: 0 0 0 1000px #f8fafc inset;
+  -webkit-text-fill-color: #0f172a; /* slate-900 */
+  caret-color: #0f172a;
+  transition: background-color 9999s ease-in-out 0s;
+}
+
+.dark input:-webkit-autofill,
+.dark input:-webkit-autofill:hover,
+.dark input:-webkit-autofill:focus,
+.dark input:-webkit-autofill:active {
+  /* slate-800 */
+  box-shadow: 0 0 0 1000px #1e293b inset;
+  -webkit-text-fill-color: #ffffff;
+  caret-color: #ffffff;
+}
