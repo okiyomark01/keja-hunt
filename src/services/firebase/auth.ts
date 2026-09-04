@@ -13,6 +13,10 @@
 import {
   RecaptchaVerifier,
   signInWithPhoneNumber,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  sendEmailVerification,
+  sendPasswordResetEmail,
   signOut as fbSignOut,
   onAuthStateChanged,
   type ConfirmationResult,
@@ -139,6 +143,64 @@ export async function signOutUser(): Promise<void> {
 
 export function watchAuthState(cb: (user: FirebaseUser | null) => void): () => void {
   return onAuthStateChanged(getAuthOrThrow(), cb);
+}
+
+/**
+ * The app's own floor. Firebase rejects anything under 6 regardless; 8 is
+ * short enough to be usable and long enough to be worth having, and matches
+ * the MIN_LENGTH the retired PasswordCard used.
+ */
+export const MIN_PASSWORD_LENGTH = 8;
+
+/**
+ * Firebase preserves the case of an address it stores but matches
+ * case-insensitively when signing in. Left alone, that asymmetry produces an
+ * account somebody cannot log into and cannot see why. Normalising once, at
+ * the edge, is what keeps one address one account.
+ */
+export function normalizeEmail(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+/** Returns the sentence to show, or null when the password is acceptable. */
+export function validatePassword(password: string): string | null {
+  if (!password) return 'Enter a password.';
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return `Use at least ${MIN_PASSWORD_LENGTH} characters.`;
+  }
+  return null;
+}
+
+/**
+ * Creates the credential. Note what this does *not* do: write a profile. That
+ * is a second, separate operation, and the gap between them is why
+ * AuthStatus still has an 'incomplete' state.
+ */
+export async function registerWithEmail(email: string, password: string): Promise<FirebaseUser> {
+  const cred = await createUserWithEmailAndPassword(
+    getAuthOrThrow(), normalizeEmail(email), password
+  );
+  return cred.user;
+}
+
+/**
+ * Signs in an existing account, and only an existing account — unlike the
+ * phone flow it replaces, this never creates one. That is why the app no
+ * longer has to record which door somebody came through.
+ */
+export async function signInWithEmail(email: string, password: string): Promise<FirebaseUser> {
+  const cred = await signInWithEmailAndPassword(
+    getAuthOrThrow(), normalizeEmail(email), password
+  );
+  return cred.user;
+}
+
+export async function sendVerificationEmail(user: FirebaseUser): Promise<void> {
+  await sendEmailVerification(user);
+}
+
+export async function sendPasswordReset(email: string): Promise<void> {
+  await sendPasswordResetEmail(getAuthOrThrow(), normalizeEmail(email));
 }
 
 export type { ConfirmationResult, FirebaseUser };
