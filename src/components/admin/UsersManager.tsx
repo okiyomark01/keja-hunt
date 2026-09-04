@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
   Users, ShieldCheck, ShieldOff, Loader2, RefreshCw, Search, BadgeCheck, AlertCircle, Flag,
+  KeyRound, Smartphone,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
@@ -12,10 +13,25 @@ import {
   listUsers, setUserRole, setUserVerified, setUserApproved, suspendUser, reinstateUser,
 } from '../../services/firebase/admin';
 import { friendlyError } from '../../services/firebase/errors';
-import { formatE164ForDisplay } from '../../services/firebase/auth';
+import { formatE164ForDisplay, toE164 } from '../../services/firebase/auth';
+import { adminSetPassword, adminChangePhone } from '../../services/api/account';
 import { SelectDropdown } from '../common/SelectDropdown';
 
 const ROLE_OPTIONS: UserRole[] = ['tenant', 'landlord', 'caretaker', 'admin'];
+
+/**
+ * A temporary password the admin can read down the phone without spelling it.
+ *
+ * No l/1/O/0 for the same reason, and two short groups rather than one long
+ * string, because that is how somebody says it out loud. It only has to
+ * survive one phone call — the user replaces it from their profile.
+ */
+function suggestPassword(): string {
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  const chars = Array.from(bytes, b => alphabet[b % alphabet.length]);
+  return `keja-${chars.slice(0, 4).join('')}-${chars.slice(4).join('')}`;
+}
 
 const ROLE_STYLES: Record<UserRole, string> = {
   tenant: 'bg-sky-500/20 text-sky-300',
@@ -186,6 +202,77 @@ export const UsersManager: React.FC = () => {
       );
     } catch (err) {
       addToast('Could not reinstate', friendlyError(err), 'error');
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  /**
+   * Sets a temporary password, then tells the admin what to say.
+   *
+   * This is the only route back in for somebody with no contact email saved,
+   * which is most tenants by design — requiring an address from people who do
+   * not have one is what this whole sign-in redesign was avoiding. The reset
+   * link on the login page covers everybody else.
+   */
+  const resetPassword = async (user: UserDoc) => {
+    const password = window.prompt(
+      `Set a temporary password for ${user.name || 'this account'}.\n\n` +
+      'Read it to them on the number below, and ask them to change it from ' +
+      'their profile. Every device they are signed in on will be signed out.',
+      suggestPassword()
+    );
+    if (!password?.trim()) return;
+
+    setBusyUid(user.uid);
+    try {
+      await adminSetPassword(user.uid, password.trim());
+      addToast(
+        'Temporary password set',
+        `Call ${user.phone ? formatE164ForDisplay(user.phone) : 'them'} and read out: ${password.trim()}`,
+        'success'
+      );
+    } catch (err) {
+      addToast('Could not set the password', friendlyError(err), 'error');
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  /**
+   * Moves an account to a different number.
+   *
+   * Not a profile edit, and it cannot be one: the number is half of the
+   * account's Firebase address, so this changes the credential. The server
+   * moves the address, the index entry and the profile together.
+   */
+  const changePhone = async (user: UserDoc) => {
+    const raw = window.prompt(
+      `New phone number for ${user.name || 'this account'}.\n\n` +
+      'This is what they will sign in with. Their password does not change, ' +
+      'but every device they are signed in on will be signed out.',
+      user.phone ?? ''
+    );
+    if (!raw?.trim()) return;
+
+    const e164 = toE164(raw);
+    if (!e164) {
+      addToast('Check the number', 'Enter a Kenyan mobile number, e.g. 0712 345 678.', 'error');
+      return;
+    }
+    if (e164 === user.phone) return;
+
+    setBusyUid(user.uid);
+    try {
+      await adminChangePhone(user.uid, e164);
+      setUsers(prev => prev.map(u => (u.uid === user.uid ? { ...u, phone: e164 } : u)));
+      addToast(
+        'Number changed',
+        `${user.name || 'That account'} now signs in with ${formatE164ForDisplay(e164)}.`,
+        'success'
+      );
+    } catch (err) {
+      addToast('Could not change the number', friendlyError(err), 'error');
     } finally {
       setBusyUid(null);
     }
@@ -366,6 +453,37 @@ export const UsersManager: React.FC = () => {
                   >
                     {user.verified ? 'Unverify' : 'Verify'}
                   </button>
+
+                  {/*
+                    * Both of these reach the account's Firebase credential, so
+                    * both go through the admin API — the Web SDK cannot touch
+                    * another user's password or address at all.
+                    *
+                    * Not offered on your own row: changing your own password
+                    * belongs on your profile, where the current one
+                    * reauthenticates you, and moving your own number would
+                    * sign you out of the screen you did it from.
+                    */}
+                  {!isSelf && (
+                    <>
+                      <button
+                        onClick={() => void resetPassword(user)}
+                        disabled={busy}
+                        className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        <span>Reset password</span>
+                      </button>
+                      <button
+                        onClick={() => void changePhone(user)}
+                        disabled={busy}
+                        className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <Smartphone className="w-3.5 h-3.5" />
+                        <span>Change number</span>
+                      </button>
+                    </>
+                  )}
 
                   {/* Suspending yourself would lock the last admin out of the
                       one screen that can undo it. */}
