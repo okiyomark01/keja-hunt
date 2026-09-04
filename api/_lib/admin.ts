@@ -90,10 +90,34 @@ export async function requireAdmin(req: { headers: Record<string, unknown> }): P
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   if (!token) throw new HttpError(401, 'Sign in first.', 'auth/no-token');
 
+  /*
+   * Building the SDK is its own step, separate from verifying the token.
+   *
+   * They were one try block, and that made a missing or malformed service
+   * account indistinguishable from a stale token: a deployment fault reported
+   * as "your session has expired" sends everybody looking at the wrong thing.
+   * A caller cannot fix our configuration, so it is a 500 and says so.
+   */
+  let auth: Auth;
+  try {
+    auth = adminAuth();
+  } catch (err) {
+    console.error('[keja-hunt] admin credentials unusable:', err);
+    throw new HttpError(
+      500, 'This is not configured on the server yet.', 'api/no-credentials'
+    );
+  }
+
   let uid: string;
   try {
-    ({ uid } = await adminAuth().verifyIdToken(token, true));
-  } catch {
+    ({ uid } = await auth.verifyIdToken(token, true));
+  } catch (err) {
+    /*
+     * Logged, because the message the caller gets is deliberately vague and
+     * without this the server log would be vague too — leaving nobody able to
+     * tell an expired token from a revoked one from a project mismatch.
+     */
+    console.error('[keja-hunt] token rejected:', (err as { code?: string })?.code ?? err);
     throw new HttpError(401, 'Your session has expired. Sign in again.', 'auth/bad-token');
   }
 
