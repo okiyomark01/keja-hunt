@@ -1,29 +1,41 @@
 /**
+ * One message for every way a sign-in can be wrong.
+ *
+ * Firebase distinguishes "no such account" from "wrong password", and saying
+ * so out loud turns the login form into a tool for discovering which email
+ * addresses have accounts here. Newer projects return invalid-credential for
+ * both cases with email-enumeration protection on; mapping all three keeps
+ * what the user reads identical either way.
+ */
+const BAD_CREDENTIALS = 'Email or password is incorrect.';
+
+/**
  * Firebase error codes are precise but not sayable. This turns them into the
  * sentence a Kenyan house hunter should read in a toast.
  */
 const MESSAGES: Record<string, string> = {
+  'auth/user-not-found': BAD_CREDENTIALS,
+  'auth/wrong-password': BAD_CREDENTIALS,
+  'auth/invalid-credential': BAD_CREDENTIALS,
+  'auth/missing-password': 'Enter your password.',
+  'auth/email-already-in-use':
+    'That email already has an account. Log in instead, or use a different address.',
+  'auth/invalid-email': 'That email address does not look right.',
+  'auth/weak-password': 'That password is too short. Use at least 8 characters.',
+  // Still validated: phone remains a required profile field, it is simply no
+  // longer what signs anybody in.
   'auth/invalid-phone-number': 'That phone number does not look right. Use the format 0712 345 678.',
-  'auth/invalid-verification-code': 'That code is not correct. Check the SMS and try again.',
-  'auth/code-expired': 'That code has expired. Request a new one.',
   'auth/too-many-requests':
     'Too many attempts from this device. Firebase has blocked it for a while — ' +
     'wait 15–60 minutes, or try from a different network.',
-  'auth/quota-exceeded': 'SMS sending is temporarily unavailable. Try again in a few minutes.',
-  // Raised when a provider is not switched on for the project — most often
-  // Google, whose console toggle also provisions its OAuth client.
+  // Raised when the provider is not switched on for the project. After the
+  // move off SMS this means Email/Password is still disabled in the console.
   'auth/operation-not-allowed':
-    'Phone sign-in is not enabled for this project yet.',
+    'Email sign-in is not enabled for this project yet.',
   'auth/unauthorized-domain':
     'This site is not on the project\'s authorised domains, so sign-in is blocked here.',
-  'auth/billing-not-enabled': 'SMS sign-in is not available on this project yet.',
   'auth/network-request-failed': 'No connection. Check your internet and try again.',
-  'auth/captcha-check-failed': 'Verification failed. Reload the page and try again.',
-  'auth/invalid-app-credential':
-    'The security check did not complete. Reload the page and try again.',
-  'auth/missing-app-credential':
-    'The security check did not run. Reload the page and try again.',
-  'auth/too-many-requests-phone': 'Too many codes requested for that number. Wait a while.',
+  'keja/phone-taken': 'That phone number is already on another account.',
   'permission-denied': 'You do not have permission to do that.',
   'unavailable': 'Cannot reach the server right now. Check your connection.',
   'not-found': 'That record no longer exists.',
@@ -35,21 +47,6 @@ interface CodedError { code?: string; message?: string }
 
 export function friendlyError(error: unknown, fallback = 'Something went wrong. Please try again.'): string {
   const e = error as CodedError;
-
-  /*
-   * auth/operation-not-allowed covers two unrelated situations, and telling a
-   * user to "use your phone number instead" when the phone number is the thing
-   * that failed sends them in a circle. Firebase distinguishes them only in
-   * the message text, so this does too.
-   *
-   * The region case is a real configuration gap rather than user error: SMS is
-   * refused for every number until the country is added to the project's
-   * allowlist.
-   */
-  if (e?.code === 'auth/operation-not-allowed' && /region/i.test(e.message ?? '')) {
-    return 'SMS is not enabled for this country on this project yet. ' +
-           'Add the country under Authentication → Settings → SMS region policy.';
-  }
 
   if (e?.code && MESSAGES[e.code]) return MESSAGES[e.code];
   // Firestore prefixes some codes with the service name.

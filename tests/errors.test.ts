@@ -10,26 +10,8 @@ import { friendlyError, isPermissionDenied } from '../src/services/firebase/erro
 describe('friendlyError', () => {
   it('explains a provider that is not switched on, rather than showing the code', () => {
     const msg = friendlyError({ code: 'auth/operation-not-allowed' });
-    expect(msg).toMatch(/not enabled/i);
+    expect(msg).toMatch(/email sign-in is not enabled/i);
     expect(msg).not.toMatch(/auth\//);
-  });
-
-  it('tells the operator about SMS region policy, not to "use your phone" — the phone IS what failed', () => {
-    const msg = friendlyError({
-      code: 'auth/operation-not-allowed',
-      message: 'Firebase: SMS unable to be sent until this region enabled by the app developer.',
-    });
-    expect(msg).toMatch(/SMS region policy/i);
-    expect(msg).not.toMatch(/use your phone number instead/i);
-  });
-
-  it('still reports a genuinely disabled provider for the same code', () => {
-    expect(friendlyError({ code: 'auth/operation-not-allowed', message: 'CONFIGURATION_NOT_FOUND' }))
-      .toMatch(/Phone sign-in is not enabled/i);
-  });
-
-  it('explains a failed security check rather than showing the raw code', () => {
-    expect(friendlyError({ code: 'auth/invalid-app-credential' })).toMatch(/security check/i);
   });
 
   it('explains an unauthorised domain', () => {
@@ -63,6 +45,45 @@ describe('friendlyError', () => {
   it('handles a non-error value without throwing', () => {
     expect(friendlyError(undefined)).toMatch(/went wrong/i);
     expect(friendlyError('a string')).toMatch(/went wrong/i);
+  });
+});
+
+describe('friendlyError: email and password', () => {
+  it('tells somebody the address is taken, and where to go instead', () => {
+    const msg = friendlyError({ code: 'auth/email-already-in-use' });
+    expect(msg).toMatch(/already has an account/i);
+    expect(msg).toMatch(/log in/i);
+  });
+
+  it('names the length when the password is too short', () => {
+    expect(friendlyError({ code: 'auth/weak-password' })).toMatch(/8 characters/);
+  });
+
+  it('rejects a malformed address without showing the code', () => {
+    const msg = friendlyError({ code: 'auth/invalid-email' });
+    expect(msg).toMatch(/email address/i);
+    expect(msg).not.toMatch(/auth\//);
+  });
+
+  /*
+   * The three codes below are the same event as far as a user is concerned and
+   * must stay indistinguishable: separate messages would tell an attacker
+   * which addresses have accounts. Recent Firebase projects collapse the first
+   * two into invalid-credential anyway, so mapping all three keeps the message
+   * stable whether or not email-enumeration protection is on.
+   */
+  it.each([
+    'auth/user-not-found',
+    'auth/wrong-password',
+    'auth/invalid-credential',
+  ])('gives %s the same message, so it cannot be used to enumerate accounts', (code) => {
+    expect(friendlyError({ code })).toBe('Email or password is incorrect.');
+  });
+
+  it('no longer claims SMS is unavailable — there is no SMS', () => {
+    const msg = friendlyError({ code: 'auth/billing-not-enabled' });
+    expect(msg).not.toMatch(/SMS/i);
+    expect(msg).toMatch(/auth\/billing-not-enabled/);
   });
 });
 
