@@ -20,6 +20,29 @@ export const LoginPage: React.FC = () => {
   const [forgot, setForgot] = useState(false);
   const [sent, setSent] = useState(false);
 
+  /*
+   * Keeps the form empty until somebody touches it.
+   *
+   * A password manager fills a login form the instant it renders, from
+   * whatever credential it holds for the origin — and this project signed in
+   * with an email address until recently, so what it holds is frequently an
+   * old address, dropped into a field that now wants a phone number. Arriving
+   * at a form already filled with the wrong thing is worse than arriving at an
+   * empty one.
+   *
+   * readOnly is the lever, because browsers skip readonly fields when they
+   * autofill on load, and `autocomplete="off"` is deliberately ignored on
+   * login forms — Chrome treats honouring it as a bug, on the grounds that it
+   * is usually a site trying to break password managers.
+   *
+   * Which is exactly what this must not do. The lock lifts on the first
+   * focus, so clicking a field still opens the manager's own dropdown and a
+   * saved credential is one click away. What is gone is only the filling
+   * nobody asked for.
+   */
+  const [autofillLocked, setAutofillLocked] = useState(true);
+  const unlockFields = () => setAutofillLocked(false);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -152,6 +175,8 @@ export const LoginPage: React.FC = () => {
                     id="reset-phone"
                     inputMode="tel"
                     autoComplete="username"
+                    readOnly={autofillLocked}
+                    onFocus={unlockFields}
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="0712 345 678"
@@ -205,6 +230,8 @@ export const LoginPage: React.FC = () => {
                    * an email, that is an email, in the phone box.
                    */
                   autoComplete="username"
+                  readOnly={autofillLocked}
+                  onFocus={unlockFields}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="0712 345 678"
@@ -226,6 +253,8 @@ export const LoginPage: React.FC = () => {
                   // new password, so it offers the saved one instead of
                   // proposing a fresh one.
                   autoComplete="current-password"
+                  readOnly={autofillLocked}
+                  onFocus={unlockFields}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Your password"
