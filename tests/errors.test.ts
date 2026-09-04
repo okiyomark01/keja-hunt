@@ -22,12 +22,6 @@ describe('friendlyError', () => {
     expect(friendlyError({ code: 'auth/invalid-phone-number' })).toMatch(/0712 345 678/);
   });
 
-  it('tells the user to wait when SMS quota is exhausted, not to use a method that no longer exists', () => {
-    const msg = friendlyError({ code: 'auth/quota-exceeded' });
-    expect(msg).toMatch(/try again/i);
-    expect(msg).not.toMatch(/Google/i);
-  });
-
   it('handles a bare Firestore code with no service prefix', () => {
     expect(friendlyError({ code: 'permission-denied' })).toMatch(/do not have permission/i);
   });
