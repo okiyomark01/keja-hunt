@@ -19,7 +19,8 @@
     "promote": "tsx scripts/promoteAdmin.ts",
     "grant": "tsx scripts/grantBuildings.ts",
     "reset-password": "tsx scripts/resetPassword.ts",
-    "wipe": "tsx scripts/wipeAccounts.ts"
+    "wipe": "tsx scripts/wipeAccounts.ts",
+    "migrate": "tsx scripts/migrateToPasswords.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
