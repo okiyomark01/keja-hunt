@@ -1202,6 +1202,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   /**
    * Note the type: name, email and phone only. `role` is deliberately not
    * reachable here — the profile screen must not be able to change it.
+   *
+   * Against a live backend `phone` is dropped rather than sent. The number is
+   * half of the account's Firebase credential now, so moving it means moving
+   * the credential, which no browser client can do; the admin API owns that.
+   * The local prototype still edits it freely — nothing signs in there.
    */
   const updateAccount = (details: Partial<Pick<AccountIdentity, 'name' | 'email' | 'phone'>>) => {
     if (backendLive) {
@@ -1210,7 +1215,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       void auth.updateProfile({
         name: details.name?.trim() || undefined,
         email: details.email?.trim() || undefined,
-        phone: details.phone?.trim() || undefined,
       }).catch(err => {
         console.error('[keja-hunt] profile update failed:', err);
         addToast('Could not save', friendlyError(err), 'error');

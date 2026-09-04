@@ -3,11 +3,14 @@ import type { UserRole } from '../types';
 import type { UserDoc } from '../types/backend';
 import { isFirebaseConfigured, getAuthOrThrow } from '../services/firebase/app';
 import {
-  watchAuthState, sendOtp as fbSendOtp, confirmOtp as fbConfirmOtp,
-  signOutUser, formatE164ForDisplay,
-  type ConfirmationResult, type FirebaseUser,
+  watchAuthState, signOutUser, formatE164ForDisplay, toE164,
+  registerWithPhone, signInWithPhone, loginEmailToPhone,
+  type FirebaseUser,
 } from '../services/firebase/auth';
-import { watchUser, createUser, updateUser, type ProfileDraft, type EditableProfile } from '../services/firebase/users';
+import {
+  watchUser, createUser, updateUser, isPhoneRegistered,
+  type ProfileDraft, type EditableProfile,
+} from '../services/firebase/users';
 import { uploadAvatar } from '../services/firebase/media';
 
 /**
@@ -19,29 +22,24 @@ import { uploadAvatar } from '../services/firebase/media';
  *                explicit loading state every refresh flashes the logged-out
  *                view before the dashboard appears.
  *   signed-out — nobody is authenticated.
- *   incomplete — authenticated, but no users/{uid} document. Phone sign-in
- *                returns no name and Google returns no role, so a first-time
- *                user always lands here and continues to profile completion.
+ *   incomplete — authenticated, but no users/{uid} document. Registration is
+ *                two operations no browser can make atomic — the credential,
+ *                then the profile — so a failure between them lands here and
+ *                continues to profile completion.
  *   ready      — authenticated with a profile.
  */
 export type AuthStatus = 'loading' | 'signed-out' | 'incomplete' | 'ready';
 
-/**
- * Which door someone came through.
- *
- * Firebase phone auth has no notion of sign-in versus sign-up: verifying a
- * number that has never been seen simply creates it. Left alone that turns the
- * login screen into a registration form without warning, which is not what
- * "log in" means to anybody. Recording the intent lets the app say "that
- * number is not registered" instead of quietly signing someone up.
+/*
+ * AuthIntent is gone. It existed because phone OTP had no notion of sign-in
+ * versus sign-up — verifying a number nobody had seen simply created it, so
+ * the app had to remember which door you came through. signInWithPassword
+ * never creates an account and createUser refuses an address that has one, so
+ * the distinction is native now and nothing needs to record it.
  */
-export type AuthIntent = 'login' | 'register' | null;
 
 interface AuthContextValue {
   status: AuthStatus;
-  /** Which screen started the current attempt. */
-  intent: AuthIntent;
-  setIntent: (intent: AuthIntent) => void;
   fbUser: FirebaseUser | null;
   profile: UserDoc | null;
   role: UserRole;
@@ -50,11 +48,21 @@ interface AuthContextValue {
   /** Display-formatted phone, e.g. '+254 712 345 678'. */
   displayPhone: string;
 
-  sendOtp: (phone: string, recaptchaContainerId: string) => Promise<void>;
-  confirmOtp: (code: string) => Promise<void>;
-  /** True once an SMS is out and the code boxes should show. */
-  awaitingOtp: boolean;
-  cancelOtp: () => void;
+  /**
+   * The number the current credential signs in under, read off its address.
+   *
+   * Only useful on the 'incomplete' path, where the credential exists and the
+   * profile does not: the number is already fixed, so the completion form
+   * shows it rather than asking again.
+   */
+  credentialPhone: string | null;
+
+  signIn: (phone: string, password: string) => Promise<void>;
+  /**
+   * The whole of registration — the free-number check, the credential and the
+   * profile — so no screen can half-complete it.
+   */
+  register: (phone: string, password: string, draft: Omit<ProfileDraft, 'phone'>) => Promise<void>;
 
   completeProfile: (draft: ProfileDraft) => Promise<void>;
   updateProfile: (patch: EditableProfile) => Promise<void>;
@@ -68,13 +76,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [status, setStatus] = useState<AuthStatus>(isFirebaseConfigured ? 'loading' : 'signed-out');
   const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
   const [profile, setProfile] = useState<UserDoc | null>(null);
-  const [awaitingOtp, setAwaitingOtp] = useState(false);
-  const [intent, setIntent] = useState<AuthIntent>(null);
 
-  // Held between the two steps of the login screen rather than in state: it is
-  // not rendered, and putting it in state would re-render the OTP boxes on
-  // every keystroke for no reason.
-  const confirmation = useRef<ConfirmationResult | null>(null);
   const unsubProfile = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -111,8 +113,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const value = useMemo<AuthContextValue>(() => ({
     status,
-    intent,
-    setIntent,
     fbUser,
     profile,
     // Defaults to tenant so the many components reading `role` never receive
@@ -122,25 +122,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isSuspended: profile?.status === 'suspended',
     suspensionReason: profile?.suspendedReason ?? null,
     displayPhone: profile?.phone ? formatE164ForDisplay(profile.phone) : '',
-    awaitingOtp,
+    credentialPhone: loginEmailToPhone(fbUser?.email),
 
-    sendOtp: async (phone, recaptchaContainerId) => {
-      confirmation.current = await fbSendOtp(phone, recaptchaContainerId);
-      setAwaitingOtp(true);
-    },
-
-    confirmOtp: async (code) => {
-      if (!confirmation.current) throw new Error('Request a code first.');
-      await fbConfirmOtp(confirmation.current, code);
-      confirmation.current = null;
-      setAwaitingOtp(false);
+    signIn: async (phone, password) => {
+      await signInWithPhone(phone, password);
       // status is not set here: the auth listener fires and decides between
       // 'incomplete' and 'ready' based on whether a profile exists.
     },
 
-    cancelOtp: () => {
-      confirmation.current = null;
-      setAwaitingOtp(false);
+    register: async (phone, password, draft) => {
+      const e164 = toE164(phone);
+      if (!e164) {
+        throw Object.assign(
+          new Error('Invalid phone'), { code: 'auth/invalid-phone-number' }
+        );
+      }
+
+      /*
+       * Ask before spending a credential on a number that is taken.
+       *
+       * This runs before anybody is signed in, which is why the phoneIndex get
+       * rule stays open. It does not enforce uniqueness — two people
+       * registering the same number at the same instant both pass it. The
+       * batch below is what closes that race: phoneIndex allows create and not
+       * update, so the second write is evaluated as an update and denied. This
+       * check exists to turn the common case into a readable sentence instead
+       * of a permission error.
+       */
+      if (await isPhoneRegistered(e164)) {
+        throw Object.assign(new Error('Number taken'), { code: 'keja/phone-taken' });
+      }
+
+      const user = await registerWithPhone(phone, password);
+
+      /*
+       * From here the credential exists. If this throws, the auth listener
+       * reports 'incomplete' and App routes to the completion form, which is
+       * the same recovery path the OTP flow built — it needed rewired copy,
+       * not new architecture.
+       */
+      await createUser(user, { ...draft, phone: e164 });
     },
 
 
@@ -148,11 +169,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       /*
        * Falls back to the SDK's own currentUser.
        *
-       * The register page verifies a code and creates the profile in one
-       * handler. At that moment React has not re-rendered, so `fbUser` in this
-       * closure is still the pre-sign-in value — but Firebase updates
-       * auth.currentUser synchronously when the credential resolves, so it is
-       * the reliable source here.
+       * Registration creates the credential and the profile in one handler. At
+       * that moment React has not re-rendered, so `fbUser` in this closure is
+       * still the pre-sign-in value — but Firebase updates auth.currentUser
+       * synchronously when the credential resolves, so it is the reliable
+       * source here.
        */
       const user = fbUser ?? getAuthOrThrow().currentUser;
       if (!user) throw new Error('Sign in first.');
@@ -173,7 +194,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     signOut: async () => {
       await signOutUser();
     },
-  }), [status, fbUser, profile, awaitingOtp, intent]);
+  }), [status, fbUser, profile]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

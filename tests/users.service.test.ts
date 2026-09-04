@@ -25,18 +25,34 @@ const TAKEN_PHONE = '+254712345678';
 
 const anon = () => env.unauthenticatedContext().firestore() as unknown as Firestore;
 
-const asPhone = (uid: string, phone: string) =>
-  env.authenticatedContext(uid, { phone_number: phone }).firestore() as unknown as Firestore;
+/**
+ * A signed-in caller, carrying no phone_number claim.
+ *
+ * That claim came from an SMS the project no longer pays to send, and the
+ * phoneIndex rules no longer read it. Authenticating without one is what these
+ * tests are really checking: under the old rule every write below would fail.
+ */
+const asUser = (uid: string) =>
+  env.authenticatedContext(uid).firestore() as unknown as Firestore;
 
-/** What createUser reads off the signed-in Firebase user. */
-const identity = (uid: string, phone: string) => ({
+/**
+ * What createUser reads off the signed-in Firebase user.
+ *
+ * No phoneNumber: the credential is an email/password one and never carries a
+ * number. It comes from the draft now.
+ */
+const identity = (uid: string) => ({
   uid,
-  phoneNumber: phone,
   email: null,
   photoURL: null,
 });
 
-const draft = { name: 'Amina Njeri', email: 'amina@example.co.ke', role: 'tenant' as const };
+const draftFor = (phone: string) => ({
+  name: 'Amina Njeri',
+  phone,
+  email: 'amina@example.co.ke',
+  role: 'tenant' as const,
+});
 
 async function seedIndex(phone: string, uid: string): Promise<void> {
   await env.withSecurityRulesDisabled(async ctx => {
@@ -75,7 +91,7 @@ describe('isPhoneRegistered', () => {
 
 describe('createUser', () => {
   it('writes the profile and claims the number in one commit', async () => {
-    await createUser(identity(NEW_UID, NEW_PHONE), draft, asPhone(NEW_UID, NEW_PHONE));
+    await createUser(identity(NEW_UID), draftFor(NEW_PHONE), asUser(NEW_UID));
 
     expect(await readRaw(['users', NEW_UID])).toMatchObject({
       uid: NEW_UID, name: 'Amina Njeri', role: 'tenant', phone: NEW_PHONE,
@@ -84,7 +100,7 @@ describe('createUser', () => {
   });
 
   it('leaves the number findable, so the next sign-in attempt is let through', async () => {
-    await createUser(identity(NEW_UID, NEW_PHONE), draft, asPhone(NEW_UID, NEW_PHONE));
+    await createUser(identity(NEW_UID), draftFor(NEW_PHONE), asUser(NEW_UID));
     expect(await isPhoneRegistered(NEW_PHONE, anon())).toBe(true);
   });
 
@@ -96,7 +112,7 @@ describe('createUser', () => {
     // Specifically the rules refusing the claim — a looser assertion here
     // passes for any failure at all, including the batch never being sent.
     await expect(
-      createUser(identity(NEW_UID, TAKEN_PHONE), draft, asPhone(NEW_UID, TAKEN_PHONE))
+      createUser(identity(NEW_UID), draftFor(TAKEN_PHONE), asUser(NEW_UID))
     ).rejects.toThrow(/permission/i);
 
     expect(await readRaw(['users', NEW_UID])).toBeNull();
@@ -105,24 +121,40 @@ describe('createUser', () => {
 
   it('still refuses a second profile at a uid that already has one', async () => {
     await expect(
-      createUser(identity(TENANT, TAKEN_PHONE), draft, asPhone(TENANT, TAKEN_PHONE))
+      createUser(identity(TENANT), draftFor(TAKEN_PHONE), asUser(TENANT))
     ).rejects.toThrow(/already has an account/);
   });
 
-  it('refuses an account with no verified number, which would be unfindable at sign-in', async () => {
-    // Phone is the only door in, so this should not be reachable — but a
-    // profile written without an index entry is one nobody can ever sign in
-    // to, and failing loudly beats creating it.
+  it('refuses a malformed number rather than writing a profile nobody can sign into', async () => {
+    // Nothing verifies the number any more, so a typo reaches this function.
+    // The id it would produce fails the rules' E164 pattern, and a profile
+    // with no index entry is one nobody can ever be found by.
     await expect(
-      createUser({ ...identity(NEW_UID, NEW_PHONE), phoneNumber: null }, draft, asPhone(NEW_UID, NEW_PHONE))
-    ).rejects.toThrow(/phone/i);
+      createUser(identity(NEW_UID), draftFor('0712'), asUser(NEW_UID))
+    ).rejects.toThrow(/phone number/i);
 
     expect(await readRaw(['users', NEW_UID])).toBeNull();
   });
 
+  it('normalises the number, so 0712… and +254712… are one account', async () => {
+    await createUser(identity(NEW_UID), draftFor('0733 999 888'), asUser(NEW_UID));
+
+    expect(await readRaw(['users', NEW_UID])).toMatchObject({ phone: NEW_PHONE });
+    expect(await readRaw(['phoneIndex', NEW_PHONE])).toEqual({ uid: NEW_UID });
+  });
+
+  it('keeps the synthetic sign-in address out of the profile', async () => {
+    // fbUser.email is 254…@users.keja-hunt.app on every account. Copying it
+    // into the profile would put it on screen, where it means nothing.
+    const withSynthetic = { ...identity(NEW_UID), email: '254733999888@users.keja-hunt.app' };
+    await createUser(withSynthetic, { ...draftFor(NEW_PHONE), email: null }, asUser(NEW_UID));
+
+    expect(await readRaw(['users', NEW_UID])).toMatchObject({ email: null });
+  });
+
   it('still refuses a self-awarded admin role', async () => {
     await expect(
-      createUser(identity(NEW_UID, NEW_PHONE), { ...draft, role: 'admin' }, asPhone(NEW_UID, NEW_PHONE))
+      createUser(identity(NEW_UID), { ...draftFor(NEW_PHONE), role: 'admin' }, asUser(NEW_UID))
     ).rejects.toThrow(/Admin accounts/);
   });
 });
