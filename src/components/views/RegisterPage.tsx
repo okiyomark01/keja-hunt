@@ -123,16 +123,16 @@ export const RegisterPage: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 bg-slate-50 dark:bg-slate-950 py-6 flex items-center justify-center transition-colors px-4">
-      <div className="max-w-md w-full p-8 rounded-3xl glass-card border border-slate-200/80 dark:border-slate-800 shadow-2xl bg-white dark:bg-slate-900 space-y-6">
-        <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center mx-auto shadow-lg">
-            <ShieldCheck className="w-7 h-7" />
+    <div className="flex-1 bg-slate-50 dark:bg-slate-950 py-4 sm:py-8 flex items-center justify-center transition-colors px-4">
+      <div className="max-w-md w-full p-5 sm:p-8 rounded-2xl sm:rounded-3xl glass-card border border-slate-200/80 dark:border-slate-800 shadow-2xl bg-white dark:bg-slate-900 space-y-4 sm:space-y-6">
+        <div className="text-center space-y-1 sm:space-y-2">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center mx-auto shadow-lg">
+            <ShieldCheck className="w-5 h-5 sm:w-7 sm:h-7" />
           </div>
-          <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">
+          <h2 className="text-lg sm:text-2xl font-extrabold text-slate-900 dark:text-white">
             {completing ? 'Finish setting up' : 'Create your account'}
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-[11px] sm:text-xs text-slate-500">
             {completing
               ? 'You are signed in. Tell us who you are so we can set your account up.'
               : 'Join 50,000+ happy tenants and landlords in Kenya'}
@@ -146,7 +146,7 @@ export const RegisterPage: React.FC = () => {
           * back — and that their password still works.
           */}
         {completing && (
-          <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5">
+          <div className="p-3 sm:p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5">
             <ShieldQuestion className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
             <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
               <span className="font-bold text-slate-900 dark:text-white">
@@ -161,7 +161,7 @@ export const RegisterPage: React.FC = () => {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-3 sm:space-y-4">
           <div>
             <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Select Role</label>
             <SelectDropdown
@@ -197,7 +197,7 @@ export const RegisterPage: React.FC = () => {
               placeholder="Kevin Otieno"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              className="w-full mt-1 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+              className="w-full mt-1 px-3 py-2.5 sm:p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
             />
           </div>
 
@@ -220,7 +220,7 @@ export const RegisterPage: React.FC = () => {
               // it cannot be edited here — changing it would mean changing the
               // credential, which is an admin operation.
               readOnly={completing}
-              className="w-full mt-1 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs read-only:opacity-70 read-only:cursor-not-allowed"
+              className="w-full mt-1 px-3 py-2.5 sm:p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs read-only:opacity-70 read-only:cursor-not-allowed"
             />
             <p className="text-[10px] text-slate-500 mt-1">
               {completing
@@ -244,7 +244,7 @@ export const RegisterPage: React.FC = () => {
                   placeholder="At least 8 characters"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full mt-1 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+                  className="w-full mt-1 px-3 py-2.5 sm:p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
                 />
               </div>
 
@@ -259,7 +259,7 @@ export const RegisterPage: React.FC = () => {
                   placeholder="Type it again"
                   value={confirm}
                   onChange={(e) => setConfirm(e.target.value)}
-                  className="w-full mt-1 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+                  className="w-full mt-1 px-3 py-2.5 sm:p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
                 />
               </div>
             </>
@@ -281,7 +281,7 @@ export const RegisterPage: React.FC = () => {
               placeholder="kevin.otieno@example.co.ke"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full mt-1 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+              className="w-full mt-1 px-3 py-2.5 sm:p-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
             />
             {backendLive && (
               <p className="text-[10px] text-slate-500 mt-1 leading-relaxed">
@@ -294,7 +294,7 @@ export const RegisterPage: React.FC = () => {
           <button
             type="submit"
             disabled={busy}
-            className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-lg transition-all flex items-center justify-center gap-2"
+            className="w-full py-3 sm:py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-lg transition-all flex items-center justify-center gap-2"
           >
             {busy ? (
               <>

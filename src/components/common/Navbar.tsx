@@ -141,7 +141,17 @@ export const Navbar: React.FC = () => {
   return (
     <header
       ref={mobileMenuRef}
-      className={`sticky top-0 z-40 w-full rounded-xl text-slate-900 dark:text-white border-b transition-all duration-300 ${
+      /*
+       * pt-[env(safe-area-inset-top)] is what stands under the status bar.
+       *
+       * Installed to a home screen the page owns the full height of the
+       * screen, clock and battery included, so without this the logo sits
+       * under them. The padding is on the header rather than on a spacer above
+       * it so that the bar's own glass fill covers the strip — a spacer would
+       * leave a bare band of page background there. It resolves to 0 in any
+       * browser on any device with no inset, which is every desktop.
+       */
+      className={`sticky top-0 z-40 w-full pt-[env(safe-area-inset-top)] rounded-xl text-slate-900 dark:text-white border-b transition-all duration-300 ${
         isScrolling
           ? 'bg-white/25 dark:bg-slate-900/20 backdrop-blur-xl border-slate-200/20 dark:border-slate-800/25'
           : isScrolled

@@ -1,38 +1,62 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { ViewPage } from '../../types';
-import { Home, Compass, MapPin, LayoutGrid, LogIn, LogOut } from 'lucide-react';
+import { Home, Search, MapPin, LayoutGrid, LogIn, LogOut } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 /**
- * Each tab keeps its own colour so the row reads at a glance; the current one
- * fills its icon chip with that colour instead of only tinting it.
+ * Each tab keeps its own colour, but only the current one wears it as a filled
+ * chip. Idle chips are transparent and carry the tone on the glyph alone: a
+ * tinted pill on every tab read as five active tabs at once — Home in
+ * particular looked selected on every page. Hover (pointer devices only, which
+ * is what Tailwind's `hover:` compiles to) brings the tint up as a preview of
+ * the filled state.
  */
 const TABS = {
   home: {
     label: 'text-emerald-700 dark:text-emerald-400',
-    chipIdle: 'bg-emerald-100 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+    iconIdle: 'text-emerald-600/70 dark:text-emerald-400/70',
+    labelHover: 'group-hover:text-emerald-700 dark:group-hover:text-emerald-400',
+    chipHover:
+      'group-hover:bg-emerald-100 dark:group-hover:bg-emerald-500/15 group-hover:text-emerald-600 dark:group-hover:text-emerald-400',
     chipActive: 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30',
+    ring: 'focus-visible:outline-emerald-600',
   },
   browse: {
     label: 'text-sky-700 dark:text-sky-400',
-    chipIdle: 'bg-sky-100 dark:bg-sky-500/15 text-sky-600 dark:text-sky-400',
+    iconIdle: 'text-sky-600/70 dark:text-sky-400/70',
+    labelHover: 'group-hover:text-sky-700 dark:group-hover:text-sky-400',
+    chipHover:
+      'group-hover:bg-sky-100 dark:group-hover:bg-sky-500/15 group-hover:text-sky-600 dark:group-hover:text-sky-400',
     chipActive: 'bg-sky-600 text-white shadow-md shadow-sky-600/30',
+    ring: 'focus-visible:outline-sky-600',
   },
   explore: {
     label: 'text-violet-700 dark:text-violet-400',
-    chipIdle: 'bg-violet-100 dark:bg-violet-500/15 text-violet-600 dark:text-violet-400',
+    iconIdle: 'text-violet-600/70 dark:text-violet-400/70',
+    labelHover: 'group-hover:text-violet-700 dark:group-hover:text-violet-400',
+    chipHover:
+      'group-hover:bg-violet-100 dark:group-hover:bg-violet-500/15 group-hover:text-violet-600 dark:group-hover:text-violet-400',
     chipActive: 'bg-violet-600 text-white shadow-md shadow-violet-600/30',
+    ring: 'focus-visible:outline-violet-600',
   },
   login: {
     label: 'text-amber-700 dark:text-amber-400',
-    chipIdle: 'bg-amber-100 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400',
+    iconIdle: 'text-amber-600/70 dark:text-amber-400/70',
+    labelHover: 'group-hover:text-amber-700 dark:group-hover:text-amber-400',
+    chipHover:
+      'group-hover:bg-amber-100 dark:group-hover:bg-amber-500/15 group-hover:text-amber-600 dark:group-hover:text-amber-400',
     chipActive: 'bg-amber-500 text-white shadow-md shadow-amber-500/30',
+    ring: 'focus-visible:outline-amber-500',
   },
   logout: {
     label: 'text-rose-700 dark:text-rose-400',
-    chipIdle: 'bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400',
+    iconIdle: 'text-rose-600/70 dark:text-rose-400/70',
+    labelHover: 'group-hover:text-rose-700 dark:group-hover:text-rose-400',
+    chipHover:
+      'group-hover:bg-rose-100 dark:group-hover:bg-rose-500/15 group-hover:text-rose-600 dark:group-hover:text-rose-400',
     chipActive: 'bg-rose-600 text-white shadow-md shadow-rose-600/30',
+    ring: 'focus-visible:outline-rose-600',
   },
 } as const;
 
@@ -78,15 +102,21 @@ const Tab = ({
       type="button"
       onClick={onClick}
       aria-expanded={expanded}
+      /* aria-current marks the tab a screen reader should announce as the
+         page you are on; the sheet tab is never a page, so it only ever
+         gets aria-expanded. */
+      aria-current={active && expanded === undefined ? 'page' : undefined}
       /* 9px semibold went thin and grey on a high-DPI phone once the bar turned
          to glass; a step up in size, weight and contrast holds it. */
-      className={`flex-1 h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold transition-colors ${
-        active ? t.label : 'text-slate-800 dark:text-slate-100'
+      className={`group flex-1 h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold transition-colors rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-3px] ${t.ring} ${
+        active ? t.label : `text-slate-800 dark:text-slate-100 ${t.labelHover}`
       }`}
     >
       <span
-        className={`w-10 h-6 rounded-full flex items-center justify-center transition-all duration-200 ${
-          active ? t.chipActive : t.chipIdle
+        className={`w-10 h-6 rounded-full flex items-center justify-center transition-all duration-200 group-active:scale-90 ${
+          active
+            ? t.chipActive
+            : `bg-transparent ${t.iconIdle} ${t.chipHover} group-hover:scale-105`
         }`}
       >
         <Icon className="w-5 h-5" />
@@ -186,23 +216,25 @@ export const MobileTabBar: React.FC = () => {
             animate={{ opacity: 1, y: 0, scale: 1, x: '-50%' }}
             exit={{ opacity: 0, y: 8, scale: 0.98, x: '-50%' }}
             transition={{ duration: 0.15, ease: 'easeOut' }}
-            /* Centred over the third of four tabs — the Explore chip sits at
-               62.5% of the bar — and never wider than half the screen. */
-            className={`absolute bottom-full mb-2 left-[62.5%] w-1/2 min-w-[180px] max-w-[240px] origin-bottom rounded-2xl p-2 flex flex-col gap-1.5 ${GLASS}`}
+            /* Centred over the third of four tabs — the Search chip sits at
+               62.5% of the bar. Sized to its two labels (`w-max`) rather than
+               to the viewport: at half the screen the rows were mostly empty
+               space to the right of "By type". */
+            className={`absolute bottom-full mb-2 left-[62.5%] w-max min-w-[124px] max-w-[45vw] origin-bottom rounded-xl p-1.5 flex flex-col gap-1 ${GLASS}`}
           >
             {EXPLORE_LINKS.map(({ page, label, Icon }) => (
               <button
                 key={page}
                 type="button"
                 onClick={() => go(page)}
-                className={`px-3 py-2.5 rounded-xl text-xs font-bold text-left flex items-center gap-2 transition-colors ${
+                className={`px-2.5 py-2 rounded-lg text-[11px] font-bold text-left whitespace-nowrap flex items-center gap-1.5 transition-colors ${
                   activePage === page
                     ? 'bg-violet-600 text-white'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 active:bg-violet-100 dark:active:bg-violet-500/20'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-violet-100 hover:text-violet-700 dark:hover:bg-violet-500/20 dark:hover:text-violet-300 active:bg-violet-100 dark:active:bg-violet-500/20'
                 }`}
               >
                 <Icon
-                  className={`w-4 h-4 ${
+                  className={`w-3.5 h-3.5 shrink-0 ${
                     activePage === page ? 'text-white' : 'text-violet-600 dark:text-violet-400'
                   }`}
                 />
@@ -235,8 +267,8 @@ export const MobileTabBar: React.FC = () => {
         <Tab
           tone="explore"
           active={explorePages.includes(activePage) || isExploreOpen}
-          label="Explore"
-          Icon={Compass}
+          label="Search"
+          Icon={Search}
           onClick={() => setIsExploreOpen((open) => !open)}
           expanded={isExploreOpen}
         />

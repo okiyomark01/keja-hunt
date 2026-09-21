@@ -45,6 +45,14 @@ interface BudgetDropdownProps {
   shortLabel?: string;
   /** Edge the open panel hangs from on phones in `compact` mode. */
   menuAlign?: 'left' | 'right';
+  /**
+   * Shown in muted type while `value` is 0 — the unset state, so the field
+   * reads as something to fill in rather than an amount already chosen.
+   * Without it a 0 would render as "Under KSh 0".
+   */
+  placeholder?: string;
+  /** Placeholder used on phones when `compact` is set. */
+  shortPlaceholder?: string;
 }
 
 export const BudgetDropdown: React.FC<BudgetDropdownProps> = ({
@@ -55,7 +63,9 @@ export const BudgetDropdown: React.FC<BudgetDropdownProps> = ({
   label,
   compact = false,
   shortLabel,
-  menuAlign = 'left'
+  menuAlign = 'left',
+  placeholder,
+  shortPlaceholder
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
@@ -63,9 +73,13 @@ export const BudgetDropdown: React.FC<BudgetDropdownProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // 0 is "nothing chosen yet" and 300000 is "any budget"; neither belongs in
+  // the text box as a number to edit.
+  const isUnset = value <= 0;
+
   useEffect(() => {
     if (!isFocused) {
-      setTypedText(value >= 300000 ? '' : value.toString());
+      setTypedText(value >= 300000 || value <= 0 ? '' : value.toString());
     }
   }, [value, isFocused]);
 
@@ -85,7 +99,9 @@ export const BudgetDropdown: React.FC<BudgetDropdownProps> = ({
     setTypedText(rawVal);
     const cleaned = rawVal.replace(/[^0-9]/g, '');
     if (cleaned === '') {
-      onChange(300000);
+      // A field that started empty goes back to empty, so the placeholder
+      // returns; elsewhere an emptied box has always meant "any budget".
+      onChange(placeholder !== undefined ? 0 : 300000);
     } else {
       const num = parseInt(cleaned, 10);
       if (!isNaN(num)) {
@@ -104,14 +120,18 @@ export const BudgetDropdown: React.FC<BudgetDropdownProps> = ({
   const isHero = variant === 'hero';
 
   // Label display when not editing
-  const displayLabel = value >= 300000 
-    ? 'Any Budget (Up to 300k)' 
-    : `Under KSh ${value.toLocaleString()}`;
+  const displayLabel = isUnset && placeholder
+    ? placeholder
+    : value >= 300000
+      ? 'Any Budget (Up to 300k)'
+      : `Under KSh ${value.toLocaleString()}`;
 
   // "Under KSh 70,000" cannot fit a third of a phone screen; "70k" can.
-  const shortDisplayLabel = value >= 300000
-    ? 'Any'
-    : `${value % 1000 === 0 ? value / 1000 : (value / 1000).toFixed(1)}k`;
+  const shortDisplayLabel = isUnset && placeholder
+    ? (shortPlaceholder ?? placeholder)
+    : value >= 300000
+      ? 'Any'
+      : `${value % 1000 === 0 ? value / 1000 : (value / 1000).toFixed(1)}k`;
 
   return (
     <div ref={containerRef} className={`relative w-full ${className}`}>
@@ -181,6 +201,10 @@ export const BudgetDropdown: React.FC<BudgetDropdownProps> = ({
               compact
                 ? 'text-[11px] leading-[1.15rem] sm:text-[13px] sm:leading-tight'
                 : 'text-[13px] leading-tight'
+            } ${
+              isUnset && placeholder
+                ? (isHero ? 'text-slate-500' : 'text-slate-400 dark:text-slate-500')
+                : ''
             }`}>
               {compact ? (
                 <>
@@ -238,10 +262,10 @@ export const BudgetDropdown: React.FC<BudgetDropdownProps> = ({
                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-semibold">KSh</span>
                 <input
                   type="number"
-                  value={value >= 300000 ? '' : value}
+                  value={value >= 300000 || value <= 0 ? '' : value}
                   onChange={(e) => {
                     const val = parseInt(e.target.value, 10);
-                    onChange(isNaN(val) ? 300000 : val);
+                    onChange(isNaN(val) ? (placeholder !== undefined ? 0 : 300000) : val);
                   }}
                   placeholder="e.g. 18500"
                   className={`w-full pl-10 pr-2 py-1.5 rounded-lg border text-[16px] sm:text-xs font-bold focus:outline-none focus:border-emerald-500 ${

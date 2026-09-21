@@ -1,4 +1,11 @@
 import { SiteContent } from '../types';
+// Imported rather than referenced by path out of `public/`. Going through the
+// module graph is what gets the file a build-time content hash in its URL and
+// a cache-busting revision in dev — a path string into `public/` is served by
+// a separate static middleware that happily keeps handing out the previous
+// bytes after the file behind it changes, which looks exactly like the edit
+// never landed.
+import landingHeroArt from '../assets/landing-hero.webp';
 
 export const DEFAULT_SITE_CONTENT: SiteContent = {
   header: {
@@ -11,12 +18,28 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   },
   hero: {
     badgeText: '100% Zero Agent Fees • Verified Landlords & Caretakers',
-    titlePrefix: 'Find Your Dream Home in',
-    titleHighlight: 'Nairobi',
-    titleSuffix: '& Beyond',
+    titlePrefix: 'Find Your',
+    titleHighlight: 'Dream Home',
+    titleSuffix: 'in Nairobi & Beyond',
     description: 'Search thousands of verified apartments, bedsitters, studios, and luxury villas across Nairobi.',
-    bgImageUrl: 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=2000&q=80',
-    bgOpacityPct: 75,
+    // Bundled from src/assets, not hotlinked from Unsplash, so the hero renders
+    // on the first paint instead of waiting on a third-party CDN. Source is a
+    // 1.9 MB 2170x725 PNG re-encoded to WebP at q86 (175 KB) — re-encode rather
+    // than drop a raw export in here if it is ever replaced.
+    //
+    // The headline is part of this artwork: the lettering, the swoosh under
+    // 'Dream Home' and the pin are all drawn into the pixels. A replacement has
+    // to carry the same lettering and the same 2170x725 ratio, or the hero
+    // loses its headline — the markup in LandingPage renders only a
+    // screen-reader copy of those words, never a visible one.
+    //
+    // Synthetic render, not a photo of a real Nairobi estate — never caption
+    // it with a neighbourhood.
+    bgImageUrl: landingHeroArt,
+    // Full strength. The scrims in LandingPage already carve out the contrast
+    // the headline and search card need; fading the photo on top of them was
+    // what made a bright daylight render land on the page looking like dusk.
+    bgOpacityPct: 100,
     stats: [
       { number: '50,000+', label: 'Verified Properties', detail: 'In Nairobi & Towns' },
       { number: '12,000+', label: 'Verified Landlords', detail: 'Ownership Checked' },

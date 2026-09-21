@@ -15,6 +15,50 @@ import { isFirebaseConfigured } from '../services/firebase/app';
 import { watchPublicBuildings, listManagedBuildings } from '../services/firebase/properties';
 import { watchUnits } from '../services/firebase/units';
 
+const SITE_CONTENT_KEY = 'keja-hunt_site_content';
+const SITE_CONTENT_VERSION_KEY = 'keja-hunt_site_content_version';
+
+/**
+ * Bump this whenever DEFAULT_SITE_CONTENT changes in a way an editor should
+ * see rather than keep their old copy of — new hero art, a re-split headline,
+ * a renamed field. A browser holding content stamped with an older version
+ * throws it away on the next load and takes the new defaults.
+ *
+ * '2' re-split the hero headline (the green phrase moved from 'Nairobi' to
+ * 'Dream Home') and moved the hero image off Unsplash onto /landing-hero.webp.
+ * '3' took the hero photo to full opacity — the scrims handle contrast now.
+ * '4' moved to hero artwork with the headline baked in (/landing-hero-v2.webp).
+ * '5' renamed that artwork to a content-hashed filename.
+ * '6' moved it into src/assets so the bundler owns its URL.
+ */
+const SITE_CONTENT_VERSION = '6';
+
+/**
+ * Section-wise merge of saved copy over the defaults.
+ *
+ * The old spread merged only top-level keys, so a saved `hero` replaced the
+ * default `hero` whole: add a field to the default hero and nobody who had
+ * ever opened the CMS editor would see it, because their stored object had no
+ * such key and still won. Merging one level deeper means a stored section
+ * overrides field by field and anything it does not mention falls through to
+ * the default. Arrays (stats, feature items) stay replace-not-merge — an
+ * editor who deleted the third stat means three stats, not two plus a default.
+ */
+function mergeSiteContent(defaults: SiteContent, saved: Partial<SiteContent>): SiteContent {
+  const merged: Record<string, unknown> = { ...defaults };
+  const defaultSections = defaults as unknown as Record<string, unknown>;
+  for (const [key, savedSection] of Object.entries(saved)) {
+    const defaultSection = defaultSections[key];
+    const mergeable =
+      savedSection && typeof savedSection === 'object' && !Array.isArray(savedSection) &&
+      defaultSection && typeof defaultSection === 'object' && !Array.isArray(defaultSection);
+    merged[key] = mergeable
+      ? { ...(defaultSection as object), ...(savedSection as object) }
+      : savedSection;
+  }
+  return merged as unknown as SiteContent;
+}
+
 const initialFilterState: FilterState = {
   searchQuery: '',
   location: 'All',
@@ -860,9 +904,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [siteContent, setSiteContent] = useState<SiteContent>(() => {
     try {
-      const saved = localStorage.getItem('keja-hunt_site_content');
+      const savedVersion = localStorage.getItem(SITE_CONTENT_VERSION_KEY);
+      if (savedVersion !== SITE_CONTENT_VERSION) {
+        // Copy written against an older shape of DEFAULT_SITE_CONTENT. Merging
+        // it would pin the stale values, so drop it and start from the current
+        // defaults instead.
+        localStorage.removeItem(SITE_CONTENT_KEY);
+        localStorage.setItem(SITE_CONTENT_VERSION_KEY, SITE_CONTENT_VERSION);
+        return DEFAULT_SITE_CONTENT;
+      }
+      const saved = localStorage.getItem(SITE_CONTENT_KEY);
       if (saved) {
-        return { ...DEFAULT_SITE_CONTENT, ...JSON.parse(saved) };
+        return mergeSiteContent(DEFAULT_SITE_CONTENT, JSON.parse(saved));
       }
     } catch (e) {
       console.error('Failed to parse site content from localStorage:', e);
@@ -874,7 +927,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSiteContent(prev => {
       const next = typeof updated === 'function' ? updated(prev) : { ...prev, ...updated };
       try {
-        localStorage.setItem('keja-hunt_site_content', JSON.stringify(next));
+        localStorage.setItem(SITE_CONTENT_KEY, JSON.stringify(next));
+        // Stamp on write too: copy saved now matches the defaults it was
+        // edited against, so the next load merges it instead of discarding it.
+        localStorage.setItem(SITE_CONTENT_VERSION_KEY, SITE_CONTENT_VERSION);
       } catch (e) {
         console.error('Failed to save site content to localStorage:', e);
       }
@@ -885,7 +941,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const resetSiteContent = () => {
     setSiteContent(DEFAULT_SITE_CONTENT);
     try {
-      localStorage.removeItem('keja-hunt_site_content');
+      localStorage.removeItem(SITE_CONTENT_KEY);
+      localStorage.setItem(SITE_CONTENT_VERSION_KEY, SITE_CONTENT_VERSION);
     } catch (e) {
       console.error('Failed to reset site content in localStorage:', e);
     }

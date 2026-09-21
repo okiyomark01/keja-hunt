@@ -41,7 +41,28 @@ export const LoginPage: React.FC = () => {
    * nobody asked for.
    */
   const [autofillLocked, setAutofillLocked] = useState(true);
-  const unlockFields = () => setAutofillLocked(false);
+
+  /*
+   * Lifts the lock on the element itself, and on pointerdown rather than focus.
+   *
+   * A mobile browser decides whether to raise the keyboard at the moment focus
+   * lands, and it does not raise it for a readonly field. Unlocking in onFocus
+   * is too late twice over: the tap has already been judged, and the new value
+   * only reaches the DOM on the next render. So the first field touched took a
+   * tap to focus and a second tap to type in — which read as the phone box
+   * being broken, because it is the one people touch first.
+   *
+   * pointerdown runs before the browser's default focus action, and assigning
+   * readOnly here rather than waiting for the re-render means the field is
+   * editable by the time focus arrives. The state still updates, to keep React
+   * and the DOM agreeing. onFocus stays as the path for keyboard tabbing.
+   */
+  const unlockFields = (
+    e: React.PointerEvent<HTMLInputElement> | React.FocusEvent<HTMLInputElement>,
+  ) => {
+    e.currentTarget.readOnly = false;
+    setAutofillLocked(false);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -121,14 +142,14 @@ export const LoginPage: React.FC = () => {
   }, [backendLive, auth.status, setActivePage]);
 
   return (
-    <div className="flex-1 bg-slate-50 dark:bg-slate-950 py-6 flex items-center justify-center transition-colors px-4">
-      <div className="max-w-md w-full p-8 rounded-3xl glass-card border border-slate-200/80 dark:border-slate-800 shadow-2xl bg-white dark:bg-slate-900 space-y-6">
-        <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-lg">
-            <ShieldCheck className="w-7 h-7" />
+    <div className="flex-1 bg-slate-50 dark:bg-slate-950 py-4 sm:py-8 flex items-center justify-center transition-colors px-4">
+      <div className="max-w-md w-full p-5 sm:p-8 rounded-2xl sm:rounded-3xl glass-card border border-slate-200/80 dark:border-slate-800 shadow-2xl bg-white dark:bg-slate-900 space-y-4 sm:space-y-6">
+        <div className="text-center space-y-1 sm:space-y-2">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-lg">
+            <ShieldCheck className="w-5 h-5 sm:w-7 sm:h-7" />
           </div>
-          <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white">keja-hunt Login</h2>
-          <p className="text-xs text-slate-500">
+          <h2 className="text-lg sm:text-2xl font-extrabold text-slate-900 dark:text-white">keja-hunt Login</h2>
+          <p className="text-[11px] sm:text-xs text-slate-500">
             {forgot
               ? 'We will send a reset link to the contact email on your account'
               : 'Sign in with your phone number and password'}
@@ -137,7 +158,7 @@ export const LoginPage: React.FC = () => {
 
         {forgot ? (
           sent ? (
-            <div className="space-y-4">
+            <div className="space-y-3 sm:space-y-4">
               {/*
                 * Deliberately vague, and the server is too. Confirming that
                 * this number has an account, or that it has a contact address,
@@ -156,14 +177,14 @@ export const LoginPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => { setForgot(false); setSent(false); }}
-                className="w-full py-3 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-2"
+                className="w-full py-2.5 sm:py-3 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-2"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Back to sign in</span>
               </button>
             </div>
           ) : (
-            <form onSubmit={handleForgot} className="space-y-4">
+            <form onSubmit={handleForgot} className="space-y-3 sm:space-y-4">
               <div>
                 <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Kenyan Phone Number</label>
                 <div className="relative mt-1">
@@ -175,20 +196,21 @@ export const LoginPage: React.FC = () => {
                     inputMode="tel"
                     autoComplete="username"
                     readOnly={autofillLocked}
+                    onPointerDown={unlockFields}
                     onFocus={unlockFields}
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="0712 345 678"
-                    className="w-full pl-10 pr-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white placeholder:font-normal placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                    className="w-full pl-10 pr-4 py-2.5 sm:py-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white placeholder:font-normal placeholder:text-slate-400 dark:placeholder:text-slate-500"
                   />
-                  <Smartphone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                  <Smartphone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 </div>
               </div>
 
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-lg transition-all flex items-center justify-center gap-2"
+                className="w-full py-3 sm:py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-lg transition-all flex items-center justify-center gap-2"
               >
                 {busy ? (
                   <>
@@ -210,7 +232,7 @@ export const LoginPage: React.FC = () => {
             </form>
           )
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-3 sm:space-y-4">
             <div>
               <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Kenyan Phone Number</label>
               <div className="relative mt-1">
@@ -230,13 +252,14 @@ export const LoginPage: React.FC = () => {
                    */
                   autoComplete="username"
                   readOnly={autofillLocked}
+                  onPointerDown={unlockFields}
                   onFocus={unlockFields}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="0712 345 678"
-                  className="w-full pl-10 pr-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white placeholder:font-normal placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                  className="w-full pl-10 pr-4 py-2.5 sm:py-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white placeholder:font-normal placeholder:text-slate-400 dark:placeholder:text-slate-500"
                 />
-                <Smartphone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                <Smartphone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               </div>
             </div>
 
@@ -253,20 +276,21 @@ export const LoginPage: React.FC = () => {
                   // proposing a fresh one.
                   autoComplete="current-password"
                   readOnly={autofillLocked}
+                  onPointerDown={unlockFields}
                   onFocus={unlockFields}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Your password"
-                  className="w-full pl-10 pr-4 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white placeholder:font-normal placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                  className="w-full pl-10 pr-4 py-2.5 sm:py-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white placeholder:font-normal placeholder:text-slate-400 dark:placeholder:text-slate-500"
                 />
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               </div>
             </div>
 
             <button
               type="submit"
               disabled={busy}
-              className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-lg transition-all flex items-center justify-center gap-2"
+              className="w-full py-3 sm:py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-lg transition-all flex items-center justify-center gap-2"
             >
               {busy ? (
                 <>
@@ -284,7 +308,7 @@ export const LoginPage: React.FC = () => {
             <button
               type="button"
               onClick={() => { setForgot(true); setSent(false); }}
-              className="w-full text-xs font-bold text-emerald-600 hover:text-emerald-700"
+              className="w-full py-1 text-xs font-bold text-emerald-600 hover:text-emerald-700"
             >
               Forgot password?
             </button>

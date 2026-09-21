@@ -45,6 +45,15 @@
   font-family: 'Playfair Display', serif;
 }
 
+/* Hero headline face. Manrope has no italic cut, so the slant on a display-size
+   line has to come from a family that actually draws one — see the font link in
+   index.html. */
+.font-display-italic {
+  font-family: 'Montserrat', 'Manrope', system-ui, sans-serif;
+  font-style: italic;
+  font-optical-sizing: auto;
+}
+
 /* iOS Safari draws <select> as a native menulist whose height comes from its own
    internal metrics — padding and min-height barely move it, so native selects end
    up visibly shorter than adjacent custom dropdowns. Removing the native
@@ -112,10 +121,23 @@
   color: var(--text-dark);
 }
 
-/* Custom Scrollbar */
+/* Custom Scrollbar.
+   Firefox only exposes the two-keyword `scrollbar-color`; WebKit/Blink get the
+   pseudo-elements below. The thumb carries a transparent border with
+   background-clip: padding-box so it reads as a slim pill floating inside a
+   wider hit area rather than a bar welded to the edge. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(17, 17, 17, 0.45) transparent;
+}
+
+.dark * {
+  scrollbar-color: rgba(226, 232, 240, 0.35) transparent;
+}
+
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 10px;
+  height: 10px;
 }
 
 ::-webkit-scrollbar-track {
@@ -123,12 +145,40 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(11, 143, 77, 0.3);
+  background: rgba(17, 17, 17, 0.35);
+  border: 3px solid transparent;
+  background-clip: padding-box;
   border-radius: 9999px;
+  transition: background-color 150ms ease;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(11, 143, 77, 0.6);
+  background: rgba(17, 17, 17, 0.65);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: rgba(0, 0, 0, 0.85);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(226, 232, 240, 0.28);
+  background-clip: padding-box;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(226, 232, 240, 0.5);
+  background-clip: padding-box;
+}
+
+.dark ::-webkit-scrollbar-thumb:active {
+  background: rgba(255, 255, 255, 0.7);
+  background-clip: padding-box;
 }
 
 /* Shimmer / Skeleton loader effect */

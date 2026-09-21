@@ -83,11 +83,13 @@ export const HotMarquee: React.FC = () => {
           onBlur={() => setIsPaused(false)}
           // overflow-hidden so the timer bar is clipped by the rounded corners
           // instead of running straight past them.
-          className="relative w-full p-3 rounded-2xl overflow-hidden border-2 border-amber-500/55 flex items-center gap-3 bg-slate-900/95 text-white cursor-pointer hover:border-amber-400/80 shadow-[0_0_12px_rgba(245,158,11,0.16)] hover:shadow-[0_0_20px_rgba(245,158,11,0.34)] transition-all duration-300 text-left"
+          className="relative w-full p-2 pr-3 rounded-2xl overflow-hidden border-2 border-amber-500/55 flex items-center gap-3.5 bg-slate-900/95 text-white cursor-pointer hover:border-amber-400/80 shadow-[0_0_12px_rgba(245,158,11,0.16)] hover:shadow-[0_0_20px_rgba(245,158,11,0.34)] transition-all duration-300 text-left"
         >
-          {/* The thumbnail settles from a slight over-scale so the swap reads
-              as one movement with the text rather than a separate fade. */}
-          <div className="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-slate-800">
+          {/* Landscape rather than square: listing photos are shot wide, so a
+              square crop threw away the frame and left the card's right half
+              empty. The thumbnail settles from a slight over-scale so the swap
+              reads as one movement with the text rather than a separate fade. */}
+          <div className="w-24 sm:w-28 h-12 sm:h-[52px] rounded-lg overflow-hidden shrink-0 bg-slate-800">
             <motion.img
               key={`${current.id}-img`}
               animate={{ opacity: [0.35, 1], scale: [1.12, 1] }}
@@ -111,7 +113,7 @@ export const HotMarquee: React.FC = () => {
                 key={`${current.id}-area`}
                 animate={{ opacity: BLINK_OPACITY, y: [7, 0] }}
                 transition={lineTransition(0)}
-                className="text-xs text-slate-300 font-semibold truncate"
+                className="text-xs text-slate-300 font-semibold truncate leading-tight"
               >
                 {current.location.area}
               </motion.span>
@@ -127,7 +129,7 @@ export const HotMarquee: React.FC = () => {
                 textShadow: ['0 0 14px rgba(52,211,153,0.9)', '0 0 0 rgba(52,211,153,0)'],
               }}
               transition={lineTransition(0.06)}
-              className="text-xs font-extrabold text-white truncate mt-0.5"
+              className="text-sm font-extrabold text-white truncate leading-tight mt-0.5"
             >
               {current.title}
             </motion.h4>
@@ -140,7 +142,7 @@ export const HotMarquee: React.FC = () => {
                 textShadow: ['0 0 12px rgba(52,211,153,0.95)', '0 0 0 rgba(52,211,153,0)'],
               }}
               transition={lineTransition(0.12)}
-              className="text-xs text-emerald-400 font-black mt-0.5"
+              className="text-xs sm:text-sm text-emerald-400 font-black leading-tight mt-0.5"
             >
               KSh {current.priceKsh.toLocaleString()} / mo
             </motion.div>
@@ -150,9 +152,11 @@ export const HotMarquee: React.FC = () => {
             key={`${current.id}-arrow`}
             animate={{ opacity: [0.4, 1], x: [-5, 0] }}
             transition={{ duration: 0.4, ease: SWAP_EASE, delay: 0.14 }}
-            className="mr-2 shrink-0"
+            // A ringed chip rather than a bare glyph: at this card width a lone
+            // arrow left the right edge reading as unused space.
+            className="shrink-0 grid place-items-center w-8 h-8 rounded-full bg-emerald-400/10 ring-1 ring-emerald-400/30"
           >
-            <ArrowRight className="w-5 h-5 text-emerald-400" />
+            <ArrowRight className="w-4 h-4 text-emerald-400" />
           </motion.div>
 
           {/* Countdown to the next unit. Freezes with the rotation on hover,

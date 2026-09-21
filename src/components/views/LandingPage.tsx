@@ -4,16 +4,31 @@ import { PropertyCard } from '../common/PropertyCard';
 import { BudgetDropdown } from '../common/BudgetDropdown';
 import { SelectDropdown } from '../common/SelectDropdown';
 import { ChipScroller } from '../common/ChipScroller';
+import { AppPromoToast } from '../common/AppPromoToast';
 import { HotMarquee } from '../common/HotMarquee';
 import { hotFirst } from '../../utils/hotListing';
 import { HouseType } from '../../types';
 import { byName, bySize } from '../../utils/ordering';
 import {
   Search, MapPin, Home as HomeIcon, Calendar, Banknote, ShieldCheck,
-  CheckCircle2, Star, Smartphone, ArrowRight, ChevronDown, ChevronUp,
+  CheckCircle2, Star, ArrowRight, ChevronDown, ChevronUp,
   UserCheck, Lock, Award, Heart, Eye, Map, Zap, Check
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+// A band of the hero artwork's foliage, cropped from landing-hero.webp at
+// y=565 height=160 — below the drawn headline, so no lettering is in it, and
+// below the skyline and glass frontage too. Phones use it behind the search
+// card so the lower hero reads as dimmed photography rather than a flat dark
+// block.
+//
+// Foliage only is deliberate. This strip is 13:1 and the box it fills is
+// portrait, so object-cover scales it to the box's height and shows a narrow
+// vertical sliver of it — whatever happens to sit at that horizontal position,
+// full height. An earlier crop started higher and caught the building's dark
+// glass along its top edge, which under the scrim read as the flat grey this
+// layer exists to get rid of. Keep any replacement uniformly leafy top to
+// bottom, or the same thing happens.
+import heroFootArt from '../../assets/landing-hero-foot.webp';
 
 export const LandingPage: React.FC = () => {
   const {
@@ -21,11 +36,15 @@ export const LandingPage: React.FC = () => {
     filterState, siteContent, locations, houseTypes, properties, catalogueError
   } = useApp();
 
-  // Hero Search Form State
-  const [heroLocation, setHeroLocation] = useState('Westlands');
-  const [heroHouseType, setHeroHouseType] = useState<HouseType | 'All'>('Two Bedroom');
-  const [heroBudget, setHeroBudget] = useState(70000);
-  const [heroMoveInDate, setHeroMoveInDate] = useState('2026-08-15');
+  // Hero Search Form State. Every field starts empty on purpose: a pre-filled
+  // area, type and budget read as a search someone already ran, and a visitor
+  // scanning the results below would not notice they were being shown
+  // Westlands two-bedrooms rather than their own search. Empty means the
+  // visitor states what they want; anything left blank simply goes unfiltered.
+  const [heroLocation, setHeroLocation] = useState('');
+  const [heroHouseType, setHeroHouseType] = useState<HouseType | 'All' | ''>('');
+  const [heroBudget, setHeroBudget] = useState(0);
+  const [heroMoveInDate, setHeroMoveInDate] = useState('');
 
   // FAQ Accordion State
   // Every answer starts collapsed — the reader picks what to open.
@@ -48,11 +67,14 @@ export const LandingPage: React.FC = () => {
 
   const handleHeroSearch = (e: React.FormEvent) => {
     e.preventDefault();
+    // A blank field is not a filter of "" — it is no filter at all, which the
+    // list expresses as 'All' for the two selects and the top of the range for
+    // price.
     setFilterState(prev => ({
       ...prev,
-      location: heroLocation,
-      houseType: heroHouseType,
-      maxPrice: heroBudget
+      location: heroLocation || 'All',
+      houseType: heroHouseType || 'All',
+      maxPrice: heroBudget > 0 ? heroBudget : 300000
     }));
     setActivePage('property_list');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -89,42 +111,110 @@ export const LandingPage: React.FC = () => {
           The -mt-14 is unconditional: an admin used to be exempt because the
           live CMS bar occupied that space, so leaving the exemption behind
           would open a header-height gap above the hero for admins only. */}
+      {/* The -mt-14 that runs the artwork up behind the header is desktop-only.
+          The band's height is a ratio of the viewport width, so on a phone it
+          is only ~145px tall and the header's 56px would eat well over a third
+          of it — taking the top of the artwork and pushing the lettering up
+          under the nav. Phones get the banner in full, below the bar. */}
       <section
-        className="relative flex items-center justify-center rounded-b-sm sm:rounded-b-md pt-[3.75rem] pb-4 sm:pt-16 sm:pb-6 [@media(max-height:700px)]:pt-16 [@media(max-height:700px)]:pb-4 bg-slate-950 text-white -mt-14"
+        className="relative rounded-b-sm sm:rounded-b-md pb-4 sm:pb-6 [@media(max-height:700px)]:pb-4 bg-slate-950 text-white sm:-mt-14"
       >
-        {/* Background Image with Glass Overlay. The clipping that keeps the
-            scaled-up photo inside the band lives here rather than on the
-            section, which would also cut off the search bar's dropdowns.
-            The radius has to match the section's or the photo paints straight
-            back over the corners the section just rounded. */}
-        <div className="absolute inset-0 z-0 overflow-hidden rounded-b-sm sm:rounded-b-md">
+        {/* Hero artwork, headline and all.
+            The lettering, the swoosh under 'Dream Home' and the pin are drawn
+            into the image rather than set in CSS, so the image has to be shown
+            whole: it sits in a band pinned to its own aspect ratio, not
+            stretched behind the section as a cover background. Cover crops
+            whichever axis does not fit, and this lettering runs nearly edge to
+            edge — any crop takes 'Find' or the pin with it. Pinning the ratio
+            in CSS also means the band's height is known before the image
+            decodes, so the page below it does not jump on load.
+
+            Replacing the artwork means matching that ratio, or updating it
+            here — and it has to carry the headline, or the hero loses one. */}
+        {/* Phones only: carries the photography down behind the search card and
+            stats, so the lower half of the hero is dimmed greenery rather than
+            a flat dark slab. It sits first in the section and unpositioned in
+            z, so the opaque banner below simply paints over its top portion —
+            only the part under the content shows.
+
+            A separate crop, not the hero artwork reused: this box is portrait,
+            and cover against the 2.99:1 artwork scales to fit the height, which
+            keeps every row of pixels and would put a second copy of the drawn
+            headline behind the card. The foot crop has no lettering in it to
+            begin with. It is zoomed hard here, hence the blur — it is a texture
+            under a scrim, not something anyone reads. */}
+        <div className="sm:hidden absolute inset-0 overflow-hidden rounded-b-sm">
           <img
-            src={siteContent.hero.bgImageUrl}
-            alt="Hero Background"
-            style={{ opacity: (siteContent.hero.bgOpacityPct || 75) / 100 }}
-            className="w-full h-full object-cover object-center scale-105 transition-all duration-700"
+            src={heroFootArt}
+            alt=""
+            aria-hidden="true"
+            decoding="async"
+            className="w-full h-full object-cover scale-110 blur-[2px]"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/50 to-slate-950/20" />
+          {/* Lightest where the subtitle sits, just under the banner, so the
+              photography visibly carries on past the seam instead of stopping
+              at it. Deepens toward the foot, where the stats need the contrast
+              more than the photo needs to show. */}
+          <div className="absolute inset-0 bg-gradient-to-b from-slate-950/40 via-slate-950/60 to-slate-950/85" />
         </div>
 
-        <div className="relative z-10 max-w-[90rem] mx-auto px-2 sm:px-6 lg:px-8 w-full">
-          <div className="text-center max-w-3xl mx-auto space-y-1.5 sm:space-y-2 [@media(max-height:700px)]:space-y-1.5">
-            {/* Headline */}
-            <h1
-              style={{ animationDelay: '100ms' }}
-              className="hero-rise text-[18px] sm:text-4xl [@media(max-height:700px)]:text-[18px] font-extrabold tracking-tight text-white leading-[1.15] sm:leading-tight"
-            >
-              {siteContent.hero.titlePrefix}{' '}
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 via-emerald-300 to-amber-400">
-                {siteContent.hero.titleHighlight}
-              </span>{' '}
-              {siteContent.hero.titleSuffix}
-            </h1>
+        <div className="relative w-full overflow-hidden aspect-[2170/725]">
+          <img
+            src={siteContent.hero.bgImageUrl}
+            // The words are baked into the pixels here and repeated as real
+            // text in the <h1> below, so announcing them off the image too
+            // would have a screen reader read the headline twice.
+            alt=""
+            // Largest contentful paint on the landing page — fetch it ahead of
+            // the below-the-fold card images rather than in DOM order.
+            fetchPriority="high"
+            decoding="async"
+            style={{ opacity: (siteContent.hero.bgOpacityPct || 100) / 100 }}
+            // No zoom and no cropping at any width: the band is pinned to the
+            // artwork's own ratio, so cover fits it exactly and every pixel of
+            // the drawn headline survives. The image scales with the viewport
+            // rather than being re-framed for small screens.
+            className="w-full h-full object-cover"
+          />
+          {/* Shades the strip the header floats over, keeping the nav legible
+              if the artwork is ever swapped for something brighter along its
+              top edge. Desktop only — on phones the banner sits below the bar,
+              so there is nothing to shade and this would just clip the sky. */}
+          <div className="hidden sm:block absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-slate-950/55 to-transparent" />
+          {/* Shades only the greenery at the foot of the artwork, which is the
+              strip the search card floats over. Desktop only: on phones the
+              card sits below the banner rather than over it, so there is
+              nothing to seat and this would just dim the artwork. */}
+          <div className="hidden sm:block absolute inset-x-0 bottom-0 h-[30%] bg-gradient-to-t from-slate-950/85 via-slate-950/40 to-transparent" />
 
+          {/* The headline is drawn into the artwork at every width, so there is
+              nothing to render — but text baked into an image is invisible to a
+              screen reader, a translator, a search crawler and anyone at 200%
+              zoom. The words stay here as real text, hidden from sight rather
+              than deleted, which also keeps the page's one h1 where the
+              document outline expects it. */}
+          <h1 className="sr-only">
+            {siteContent.hero.titlePrefix} {siteContent.hero.titleHighlight}{' '}
+            {siteContent.hero.titleSuffix}
+          </h1>
+        </div>
+
+        {/* The card rides up over the foot of the artwork rather than sitting
+            in a band beneath it — the floating-card look, but clear of the
+            lettering. The artwork's swoosh bottoms out around 62% of the band's
+            height, so the overlap is capped at the bottom ~28% of it: expressed
+            in vw because the band's height is a ratio of the viewport width,
+            not a fixed pixel value. Phones skip the overlap; at that size the
+            band is short enough that pulling the card up would cover the type */}
+        <div className="relative z-10 max-w-[90rem] mx-auto px-2 sm:px-6 lg:px-8 w-full mt-3 sm:mt-0 sm:-mt-[8.5vw]">
+          <div className="text-center max-w-3xl mx-auto space-y-1.5 sm:space-y-2 [@media(max-height:700px)]:space-y-1.5">
             {/* Subtitle */}
             <p
               style={{ animationDelay: '200ms' }}
-              className="hero-rise text-[11px] sm:text-sm text-slate-300 font-normal leading-snug line-clamp-2 sm:line-clamp-none [@media(max-height:700px)]:hidden"
+              // The shadow is for phones, where this line now sits on
+              // photography rather than a flat dark fill and thin grey text
+              // would otherwise fight the leaves behind it.
+              className="hero-rise text-[11px] sm:text-sm text-slate-200 sm:text-slate-300 font-normal leading-snug line-clamp-2 sm:line-clamp-none [@media(max-height:700px)]:hidden [text-shadow:0_1px_6px_rgba(2,6,23,0.8)] sm:[text-shadow:none]"
             >
               {siteContent.hero.description}
             </p>
@@ -133,7 +223,12 @@ export const LandingPage: React.FC = () => {
           {/* Search Bar - Crisp high-contrast card */}
           <div
             style={{ animationDelay: '300ms', '--hero-rise-from': '30px' } as React.CSSProperties}
-            className="hero-rise mt-3 sm:mt-4 [@media(max-height:700px)]:mt-3 max-w-5xl mx-auto rounded-3xl bg-slate-900/95 border border-slate-700/80 p-1.5 sm:p-3 shadow-2xl backdrop-blur-xl relative z-30 text-white"
+            // Slightly translucent on phones so the photography behind it
+            // reads through as frosted glass — the backdrop-blur was already
+            // here doing nothing against an effectively opaque fill. Desktop
+            // keeps the near-solid card, where it sits on the artwork's own
+            // shaded foot and needs the contrast.
+            className="hero-rise mt-3 sm:mt-4 [@media(max-height:700px)]:mt-3 max-w-5xl mx-auto rounded-3xl bg-slate-900/85 sm:bg-slate-900/95 border border-slate-700/80 p-1.5 sm:p-3 shadow-2xl backdrop-blur-xl relative z-30 text-white"
           >
             {/* Three across at every width: the fields go compact on phones
                 rather than stacking, so the card stays one screenful. */}
@@ -146,6 +241,8 @@ export const LandingPage: React.FC = () => {
                 onChange={setHeroLocation}
                 label="Location"
                 shortLabel="Area"
+                placeholder="Where are you moving?"
+                shortPlaceholder="Any area"
                 compact
                 ariaLabel="Location"
                 icon={<MapPin className="w-4 h-4 text-emerald-400 shrink-0" />}
@@ -161,6 +258,8 @@ export const LandingPage: React.FC = () => {
                 onChange={(val) => setHeroHouseType(val as HouseType | 'All')}
                 label="Property type"
                 shortLabel="Type"
+                placeholder="Any house type"
+                shortPlaceholder="Any type"
                 compact
                 ariaLabel="Property type"
                 icon={<HomeIcon className="w-4 h-4 text-emerald-400 shrink-0" />}
@@ -176,6 +275,8 @@ export const LandingPage: React.FC = () => {
                 variant="hero"
                 label="Monthly budget"
                 shortLabel="Budget"
+                placeholder="Your max rent"
+                shortPlaceholder="Any rent"
                 compact
                 menuAlign="right"
               />
@@ -457,66 +558,9 @@ export const LandingPage: React.FC = () => {
       </section>
 
       {/* --------------------------------------------------
-          8. DOWNLOAD MOBILE APP SHOWCASE
+          8. DOWNLOAD MOBILE APP TOAST
          -------------------------------------------------- */}
-      <section className="py-2 sm:py-5 max-w-[90rem] mx-auto px-2 sm:px-6 lg:px-8">
-        <div className="rounded-2xl sm:rounded-3xl bg-gradient-to-r from-emerald-900 via-emerald-800 to-slate-900 text-white p-3.5 sm:p-5 overflow-hidden relative shadow-2xl">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-6 items-center">
-            <div className="space-y-1.5 sm:space-y-4 text-center sm:text-left">
-              <h2 className="text-base sm:text-3xl font-extrabold text-white leading-tight">
-                House Hunting in Your Pocket
-              </h2>
-              {/* The pitch and the mock phone are what made this the tallest
-                  block on the page; on a phone the badge, title and two store
-                  buttons carry it on their own. */}
-              <p className="hidden sm:block text-xs text-emerald-100/80 leading-relaxed">
-                Download the keja-hunt KE Android & iOS app for instant push alerts when new listings drop in your target area, offline viewing directions, and one-tap caretaker calling.
-              </p>
-
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 sm:gap-3 pt-0.5 sm:pt-1">
-                <button className="px-2.5 py-1.5 sm:px-4 sm:py-2.5 rounded-xl sm:rounded-2xl bg-slate-950 text-white font-bold border border-slate-800 hover:bg-slate-900 transition-colors flex items-center gap-1.5 sm:gap-2.5 shadow-lg">
-                  <Smartphone className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400" />
-                  <div className="text-left">
-                    <div className="text-[8px] sm:text-[9px] text-slate-400 uppercase leading-tight">Get it on</div>
-                    <div className="text-[10px] sm:text-xs font-extrabold leading-tight">Google Play</div>
-                  </div>
-                </button>
-                <button className="px-2.5 py-1.5 sm:px-4 sm:py-2.5 rounded-xl sm:rounded-2xl bg-slate-950 text-white font-bold border border-slate-800 hover:bg-slate-900 transition-colors flex items-center gap-1.5 sm:gap-2.5 shadow-lg">
-                  <Smartphone className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" />
-                  <div className="text-left">
-                    <div className="text-[8px] sm:text-[9px] text-slate-400 uppercase leading-tight">Download on</div>
-                    <div className="text-[10px] sm:text-xs font-extrabold leading-tight">Apple App Store</div>
-                  </div>
-                </button>
-              </div>
-            </div>
-
-            {/* Mock Phone Visualizer */}
-            <div className="hidden sm:flex justify-center relative">
-              <div className="w-48 rounded-[32px] border-4 border-slate-800 bg-slate-950 p-2 pb-4 shadow-2xl relative overflow-hidden transform rotate-2 hover:rotate-0 transition-transform">
-                <div className="w-12 h-2.5 bg-slate-800 rounded-full mx-auto mb-2" />
-                <div className="rounded-2xl bg-slate-900 p-2 text-left space-y-2">
-                  <div className="flex justify-between items-center text-[10px] text-emerald-400 font-bold">
-                    <span>📍 Kilimani 2BR</span>
-                    <span>KSh 65,000</span>
-                  </div>
-                  <img
-                    src={properties[0]?.images[0]}
-                    alt="Phone Mock"
-                    className="w-full h-24 rounded-xl object-cover"
-                  />
-                  <div className="p-2 rounded-xl bg-slate-800 text-[10px] text-slate-300">
-                    ✅ Verified caretaker on site • Borehole water 24/7
-                  </div>
-                  <button className="w-full py-1 rounded-xl bg-emerald-600 text-white text-xs font-bold">
-                    Call Caretaker Juma
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+      <AppPromoToast />
     </div>
   );
 };

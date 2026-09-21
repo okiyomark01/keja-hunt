@@ -12,6 +12,14 @@ interface SelectDropdownProps {
   value: string;
   options: SelectOption[];
   onChange: (value: string) => void;
+  /**
+   * Shown in muted type when `value` matches no option — an empty control the
+   * visitor has to fill in, rather than a pre-made choice they might not notice
+   * they are accepting.
+   */
+  placeholder?: string;
+  /** Placeholder used on phones when `compact` is set. */
+  shortPlaceholder?: string;
   /** Icon rendered inside the control, ahead of the label. */
   icon?: React.ReactNode;
   /** Field name shown above the value, inside the control. */
@@ -49,6 +57,8 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   value,
   options,
   onChange,
+  placeholder,
+  shortPlaceholder,
   icon,
   label,
   variant = 'hero',
@@ -133,13 +143,26 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
           )}
           <span className={`block font-semibold truncate leading-tight ${
             compact ? 'text-[11px] sm:text-[13px]' : 'text-[13px]'
+          } ${
+            !selected && placeholder
+              ? (isHero ? 'text-slate-500' : 'text-slate-400 dark:text-slate-500')
+              : ''
           }`}>
-            {compact && selected?.short ? (
-              <>
-                <span className="sm:hidden">{selected.short}</span>
-                <span className="hidden sm:inline">{selected.label}</span>
-              </>
-            ) : (selected?.label ?? '')}
+            {selected ? (
+              compact && selected.short ? (
+                <>
+                  <span className="sm:hidden">{selected.short}</span>
+                  <span className="hidden sm:inline">{selected.label}</span>
+                </>
+              ) : selected.label
+            ) : (
+              compact && shortPlaceholder ? (
+                <>
+                  <span className="sm:hidden">{shortPlaceholder}</span>
+                  <span className="hidden sm:inline">{placeholder}</span>
+                </>
+              ) : (placeholder ?? '')
+            )}
           </span>
         </span>
         <ChevronDown

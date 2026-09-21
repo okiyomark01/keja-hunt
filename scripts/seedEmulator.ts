@@ -118,10 +118,22 @@ const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString(
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
 
 /**
- * What every seeded account signs in with. Long enough to pass validation,
- * obvious enough that nobody mistakes it for a secret.
+ * What a seeded account signs in with: its own role, capitalised, then a 1.
+ *
+ * Derived from the role rather than shared, because the demo cast exists to be
+ * switched between — and a password that says which hat you are wearing is one
+ * less thing to look up mid-demo. Obvious enough that nobody mistakes any of
+ * them for a secret.
+ *
+ * Firebase's own floor is 6 characters, which 'Admin1' meets exactly. The app's
+ * signup form asks for 8 (see validatePassword), so these are shorter than
+ * anything a visitor could choose for themselves — deliberately: seeded
+ * accounts are created through the Admin SDK, which does not run that check,
+ * and a demo password that cannot be typed into the signup form is a demo
+ * password nobody will mistake for a real one.
  */
-const SEED_PASSWORD = 'keja-hunt-demo';
+const seedPassword = (role: Person['role']) =>
+  `${role.charAt(0).toUpperCase()}${role.slice(1)}1`;
 
 async function seedPeople(auth: ReturnType<typeof getAuth>, db: Firestore) {
   for (const p of PEOPLE) {
@@ -133,13 +145,13 @@ async function seedPeople(auth: ReturnType<typeof getAuth>, db: Firestore) {
      * account in production has one, and a seeded cast that did would let a
      * lookup work locally and fail live.
      *
-     * The password is the same for everybody and is printed below. This runs
-     * against the emulator, or against a project being seeded on purpose.
+     * The password comes from the role and is printed below. This runs against
+     * the emulator, or against a project being seeded on purpose.
      */
     await auth.createUser({
       uid: p.uid,
       email: phoneToLoginEmail(p.phone)!,
-      password: SEED_PASSWORD,
+      password: seedPassword(p.role),
       displayName: p.name,
     });
 
@@ -465,14 +477,14 @@ project yet. The people below exist as profile records so listings carry real
 names, but nobody can sign in until you enable Email/Password authentication.`}`
   : `
 Sign in at http://localhost:5173 with any of these numbers.
-The password for every seeded account is: ${SEED_PASSWORD}`}
+The password is the role, capitalised, with a 1 on the end.`}
 
-  LANDLORDS
+  LANDLORDS — password ${seedPassword('landlord')}
     0700000002  Grace Wanjiku   3 blocks — Kilimani, Westlands, South B
     0700000003  Peter Mwangi    2 blocks — Kasarani, Roysambu
     0700000004  Alice Njeri     2 blocks — Karen, Langata (unverified account)
 
-  CARETAKERS
+  CARETAKERS — password ${seedPassword('caretaker')}
     0700000005  Samuel Ochieng  Greenwood Heights, South B Court
     0700000006  Mercy Akinyi    Sunrise Apartments, South B Court
     0700000007  David Kiprop    Riverside Court, Thika Road Heights
@@ -481,10 +493,11 @@ The password for every seeded account is: ${SEED_PASSWORD}`}
                                 added himself and is awaiting admin review
 
   OTHER
-    0700000001  admin           user directory, suspensions, review queue,
-                                complaints — Alice Njeri (0700000004) arrives
-                                with 3 open complaints and is already flagged
-    0700000010  tenant          browsing only
+    0700000001  admin           password ${seedPassword('admin')} — user directory, suspensions,
+                                review queue, complaints. Alice Njeri
+                                (0700000004) arrives with 3 open complaints
+                                and is already flagged
+    0700000010  tenant          password ${seedPassword('tenant')} — browsing only
 `);
 
   await deleteApp(app);

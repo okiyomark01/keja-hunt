@@ -152,7 +152,7 @@ export const LocationsPage: React.FC = () => {
                     <span className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+                  <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-2 sm:gap-2.5">
                     {group.items.map(loc => {
                       const count = locationCounts[loc.id] || 0;
                       const tone = toneFor(loc.name);
@@ -168,7 +168,7 @@ export const LocationsPage: React.FC = () => {
                               ? `${count} ${count === 1 ? 'house' : 'houses'}`
                               : 'no listings yet'
                           }`}
-                          className={`group relative h-28 sm:h-32 w-full overflow-hidden rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-left shadow-sm transition-all duration-300 hover:shadow-lg motion-safe:hover:-translate-y-1 active:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-50 dark:focus-visible:ring-offset-slate-950 ${tone.edge}`}
+                          className={`group relative h-14 sm:h-16 w-full overflow-hidden rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-left shadow-sm transition-all duration-300 hover:shadow-lg motion-safe:hover:-translate-y-1 active:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-50 dark:focus-visible:ring-offset-slate-950 ${tone.edge}`}
                         >
                           {hasPhoto ? (
                             <>
@@ -189,7 +189,7 @@ export const LocationsPage: React.FC = () => {
                                   corner: an identity mark rather than a badge. */}
                               <span
                                 aria-hidden="true"
-                                className={`absolute -right-2 -bottom-7 font-serif-display leading-none text-[5.5rem] sm:text-[6.5rem] select-none transition-transform duration-500 motion-safe:group-hover:-translate-y-1 ${tone.mark}`}
+                                className={`absolute -right-1 -bottom-3.5 font-serif-display leading-none text-[2.75rem] sm:text-[3.25rem] select-none transition-transform duration-500 motion-safe:group-hover:-translate-y-1 ${tone.mark}`}
                               >
                                 {loc.name.charAt(0).toUpperCase()}
                               </span>
@@ -197,29 +197,30 @@ export const LocationsPage: React.FC = () => {
                           )}
 
                           <span
-                            className={`absolute top-2 right-2 text-[10px] font-extrabold ${
+                            className={`absolute top-1 right-1 text-[9px] font-extrabold leading-none ${
                               count > 0
-                                ? 'px-2 py-0.5 rounded-full bg-emerald-600 text-white shadow-sm'
+                                ? 'px-1.5 py-0.5 rounded-full bg-emerald-600 text-white shadow-sm'
                                 : hasPhoto
                                   ? 'text-white/60'
                                   : 'text-slate-400 dark:text-slate-600'
                             }`}
                           >
-                            {count > 0
-                              ? `${count.toLocaleString()} ${count === 1 ? 'house' : 'houses'}`
-                              : 'None yet'}
+                            {/* Bare count at this size — "12 houses" no longer
+                                fits a third-of-a-row card. The full phrase is
+                                still on the button's aria-label. */}
+                            {count > 0 ? count.toLocaleString() : 'None yet'}
                           </span>
 
-                          <div className="absolute inset-x-0 bottom-0 p-2.5 sm:p-3">
+                          <div className="absolute inset-x-0 bottom-0 p-1.5 sm:p-2">
                             <h3
-                              className={`flex items-center gap-1 text-sm sm:text-base font-extrabold leading-tight ${
+                              className={`flex items-center gap-0.5 text-[11px] sm:text-xs font-extrabold leading-tight ${
                                 hasPhoto ? 'text-white' : 'text-slate-900 dark:text-white'
                               }`}
                             >
                               <span className="truncate">{loc.name}</span>
                               {loc.popular && (
                                 <Star
-                                  className="w-3 h-3 shrink-0 fill-amber-400 text-amber-400"
+                                  className="w-2.5 h-2.5 shrink-0 fill-amber-400 text-amber-400"
                                   aria-label="Popular area"
                                 />
                               )}
