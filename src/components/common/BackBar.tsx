@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext';
 import type { UserRole, ViewPage } from '../../types';
 
 /** The portal each role calls home. Single source of truth — the navbar's
- *  account menus and every BackBar read it from here. */
+ *  account menus read it from here. */
 export const dashboardPageForRole = (role: UserRole): ViewPage => {
   switch (role) {
     case 'landlord':
@@ -18,41 +18,60 @@ export const dashboardPageForRole = (role: UserRole): ViewPage => {
   }
 };
 
-const PORTAL_LABELS: Record<UserRole, string> = {
-  tenant: 'Tenant Portal',
-  landlord: 'Landlord Dashboard',
-  caretaker: 'Caretaker Hub',
-  admin: 'Admin Console',
+/**
+ * What each destination is called in a back link.
+ *
+ * Having the wording live here rather than at each call site is what stops the
+ * same place being "Back to Listings" on one page and "Back to Property
+ * Listings" on the next.
+ */
+const PAGE_LABELS: Partial<Record<ViewPage, string>> = {
+  home: 'Home',
+  property_list: 'Property Listings',
+  tenant_dashboard: 'Tenant Portal',
+  landlord_dashboard: 'Landlord Dashboard',
+  caretaker_dashboard: 'Caretaker Hub',
+  admin_dashboard: 'Admin Console',
 };
 
 interface BackBarProps {
-  /** Overrides the default target. Use where a page has a more specific parent
-   *  than the signed-in role's portal. */
-  to?: ViewPage;
-  /** Overrides the label. Required reading if `to` is set — "Back to Tenant
-   *  Portal" pointing at the property list would be a lie. */
+  /**
+   * Where this page sits. Required, and deliberately so — see the note below
+   * on what it replaced.
+   */
+  to: ViewPage;
+  /** Overrides the wording. Rarely needed; `PAGE_LABELS` covers the usual. */
   label?: string;
   /** `dark` for surfaces that are dark in both themes — the admin console. */
   tone?: 'default' | 'dark';
 }
 
 /**
- * The way out of an opened portal page.
+ * The way out of a page.
  *
  * There is no router and therefore no browser back button that means anything
- * here, so every page a signed-in person can land on needs its own exit. The
- * default target is that person's own portal; signed-out visitors get Home,
- * because a tenant dashboard they cannot see is not somewhere to send them.
+ * here, so every page a visitor can land on needs its own exit.
+ *
+ * `to` used to be optional, defaulting to the signed-in role's own portal.
+ * That read plausibly and was wrong: it answered "who are you?" when the
+ * question a back link answers is "where is this page?". An admin opening
+ * their empty wishlist was offered "Back to Admin Console" — a link out of
+ * house-hunting entirely, from a page that is nothing but house-hunting, and
+ * which said something different for every role looking at the same screen.
+ *
+ * So the destination is now stated by the page and is the same for everybody.
+ * The portals are reached from the account menu, which is where somebody
+ * already looks for them, and making `to` required means a new page cannot
+ * quietly reintroduce the guess.
  */
 export const BackBar: React.FC<BackBarProps> = ({ to, label, tone = 'default' }) => {
-  const { setActivePage, isLoggedIn, userRole } = useApp();
+  const { setActivePage } = useApp();
 
-  const target: ViewPage = to ?? (isLoggedIn ? dashboardPageForRole(userRole) : 'home');
-  const text = label ?? (isLoggedIn ? `Back to ${PORTAL_LABELS[userRole]}` : 'Back to Home');
+  const text = label ?? `Back to ${PAGE_LABELS[to] ?? 'Home'}`;
 
   return (
     <button
-      onClick={() => setActivePage(target)}
+      onClick={() => setActivePage(to)}
       className={`flex items-center gap-2 text-xs font-bold hover:text-emerald-600 transition-colors ${
         tone === 'dark' ? 'text-slate-300' : 'text-slate-600 dark:text-slate-300'
       }`}

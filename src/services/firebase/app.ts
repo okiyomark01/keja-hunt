@@ -6,10 +6,13 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, type Auth } from 'firebase/auth';
 import { getFirestore, connectFirestoreEmulator, type Firestore } from 'firebase/firestore';
-import { getStorage, connectStorageEmulator, type FirebaseStorage } from 'firebase/storage';
+// Cloud Storage is deliberately absent here. It is ~46kB of SDK that only the
+// upload paths touch, and importing it in this module — which the app shell
+// loads before its first paint — put it in front of every visitor, including
+// the ones who never upload anything. media.ts initialises it on demand.
 
 /** Set VITE_FIREBASE_USE_EMULATOR=true in .env.local to work offline. */
-const useEmulator = import.meta.env.VITE_FIREBASE_USE_EMULATOR === 'true';
+export const useEmulator = import.meta.env.VITE_FIREBASE_USE_EMULATOR === 'true';
 
 /**
  * The project the emulator suite runs under.
@@ -53,18 +56,15 @@ export const isFirebaseConfigured = Boolean(config.apiKey && config.projectId);
 let app: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
 let dbInstance: Firestore | null = null;
-let storageInstance: FirebaseStorage | null = null;
 
 if (isFirebaseConfigured) {
   app = initializeApp(config);
   authInstance = getAuth(app);
   dbInstance = getFirestore(app);
-  storageInstance = getStorage(app);
 
   if (useEmulator) {
     connectAuthEmulator(authInstance, 'http://127.0.0.1:9099', { disableWarnings: true });
     connectFirestoreEmulator(dbInstance, '127.0.0.1', 8080);
-    connectStorageEmulator(storageInstance, '127.0.0.1', 9199);
   }
 } else {
   console.warn(
@@ -90,6 +90,7 @@ function required<T>(value: T | null, name: string): T {
 
 export const getAuthOrThrow = () => required(authInstance, 'auth');
 export const getDbOrThrow = () => required(dbInstance, 'db');
-export const getStorageOrThrow = () => required(storageInstance, 'storage');
+/** Exposed for media.ts, which initialises Cloud Storage against this app. */
+export const getAppOrThrow = () => required(app, 'app');
 
 export { app };

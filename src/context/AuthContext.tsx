@@ -11,7 +11,10 @@ import {
   watchUser, createUser, updateUser, isPhoneRegistered,
   type ProfileDraft, type EditableProfile,
 } from '../services/firebase/users';
-import { uploadAvatar } from '../services/firebase/media';
+// media.ts is NOT imported at the top on purpose. This provider wraps the
+// whole app, so a static import here drags the Cloud Storage SDK into the
+// bundle every visitor downloads before the first paint — for one call that
+// only fires when somebody changes their profile photo. See setAvatar below.
 
 /**
  * Where the session is.
@@ -192,7 +195,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setAvatar: async (file) => {
       if (!fbUser) throw new Error('Sign in first.');
-      const photoURL = file ? await uploadAvatar(fbUser.uid, file) : null;
+      // Clearing a photo needs no upload code at all, so the chunk is only
+      // fetched when there is actually a file to send.
+      let photoURL: string | null = null;
+      if (file) {
+        const { uploadAvatar } = await import('../services/firebase/media');
+        photoURL = await uploadAvatar(fbUser.uid, file);
+      }
       await updateUser(fbUser.uid, { photoURL });
     },
 

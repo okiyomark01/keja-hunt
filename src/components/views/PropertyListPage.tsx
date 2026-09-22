@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { LOCATIONS } from '../../data/mockData';
 import { PropertyCard } from '../common/PropertyCard';
@@ -7,6 +7,7 @@ import { SelectDropdown } from '../common/SelectDropdown';
 import { hotFirst } from '../../utils/hotListing';
 import { HouseType, FilterState } from '../../types';
 import { byName, HOUSE_TYPE_SIZE_ORDER } from '../../utils/ordering';
+import { useIncrementalList } from '../../hooks/useIncrementalList';
 import {
   Search, MapPin, Sparkles, Home as HomeIcon
 } from 'lucide-react';
@@ -37,8 +38,54 @@ export const PropertyListPage: React.FC = () => {
     filterState,
     setFilterState,
     showAllInLocation,
-    properties
+    properties,
+    searchIntentToken,
   } = useApp();
+
+  /**
+   * What the search card is holding, before anybody has asked for it.
+   *
+   * The three fields used to write straight to `filterState`, so the results
+   * re-filtered on every individual change. Choosing an area was therefore a
+   * complete search on its own — and because most areas hold nothing at all
+   * once nothing else is set, the answer to picking "Allsops" was a
+   * no-matches screen, arriving before the reader had said what they were
+   * looking for or what they could pay. The search button had nothing left to
+   * do and admitted as much: it only scrolled.
+   *
+   * Now the fields fill this in, and `Search Properties` is what commits it.
+   * The reader states the whole question before getting an answer to it.
+   */
+  const [draft, setDraft] = useState({
+    location: filterState.location,
+    houseType: filterState.houseType,
+    maxPrice: filterState.maxPrice,
+  });
+
+  /*
+   * Follows the applied filters whenever they move for any other reason — the
+   * hero's search, an area chip, "Show All in X", the no-matches card's own
+   * buttons. Without this the card would keep showing the last thing typed
+   * into it while the listings below answered a different question entirely.
+   */
+  useEffect(() => {
+    setDraft({
+      location: filterState.location,
+      houseType: filterState.houseType,
+      maxPrice: filterState.maxPrice,
+    });
+  }, [filterState.location, filterState.houseType, filterState.maxPrice]);
+
+  /** True once the card holds something the listings below are not showing. */
+  const hasPendingSearch =
+    draft.location !== filterState.location ||
+    draft.houseType !== filterState.houseType ||
+    draft.maxPrice !== filterState.maxPrice;
+
+  const runSearch = () => {
+    setFilterState(prev => ({ ...prev, ...draft }));
+    document.getElementById('browse-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   /**
    * "Show All in X" drops every filter but the area, so it only helps when the
@@ -55,6 +102,33 @@ export const PropertyListPage: React.FC = () => {
   // Pressing "Search Other Locations" on the no-matches card opens the search
   // card; see `showSearchCard` for when it shows without being asked.
   const [isSearchCardOpen, setIsSearchCardOpen] = useState(false);
+
+  /**
+   * Arriving via "Search Properties" rather than "Browse Homes".
+   *
+   * Both land on this page, so without this they would be the same row twice
+   * in the menu. The search intent opens the filter card and scrolls it under
+   * the header, which is the difference between being shown a catalogue and
+   * being asked what you are looking for.
+   *
+   * The initial token is skipped: every visitor to this page carries whatever
+   * count the session has reached, and only a *change* means someone just
+   * asked to search.
+   */
+  const searchCardRef = useRef<HTMLDivElement | null>(null);
+  const seenSearchToken = useRef(searchIntentToken);
+
+  useEffect(() => {
+    if (searchIntentToken === seenSearchToken.current) return;
+    seenSearchToken.current = searchIntentToken;
+
+    setIsSearchCardOpen(true);
+    // Next frame: the card may have only just been told to render, and
+    // scrolling to a ref that is still null does nothing.
+    requestAnimationFrame(() => {
+      searchCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }, [searchIntentToken]);
 
   // Filter Logic
   const filteredProperties = properties.filter((prop) => {
@@ -116,6 +190,14 @@ export const PropertyListPage: React.FC = () => {
   // A paid hot slot buys the top of the list. Applied after the chosen sort and
   // stable, so within the hot group and the rest, that sort still holds.
   const orderedProperties = hotFirst(filteredProperties);
+
+  // The grid mounts a screenful at a time and grows as the visitor scrolls,
+  // rather than building all sixty cards before the first one can paint.
+  const {
+    visible: visibleProperties,
+    sentinelRef,
+    hasMore,
+  } = useIncrementalList(orderedProperties, { initial: 9, step: 9 });
 
   // Fallback similar properties when exact filter returns 0 results
   const similarProperties = React.useMemo(() => {
@@ -205,7 +287,7 @@ export const PropertyListPage: React.FC = () => {
                 screen is the one case that hides it, so the card explaining
                 the miss is all there is until the reader asks to search on. */}
             {showSearchCard && (
-            <div className="mt-1.5 sm:mt-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-1.5 sm:p-2">
+            <div ref={searchCardRef} className="mt-1.5 sm:mt-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-1.5 sm:p-2">
               {/* items-stretch, not items-center: the fields size themselves to the
                     row so the budget box matches the others exactly. */}
               {/* Reaches the first child of each field — the trigger — and not the
@@ -217,30 +299,36 @@ export const PropertyListPage: React.FC = () => {
                     page's search bar, which shares `compact`, is untouched. */}
               <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] sm:grid-cols-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] gap-1.5 sm:gap-2 items-stretch sm:[&>div>:first-child]:py-1.5">
                 <SelectDropdown
-                  value={filterState.location}
-                  onChange={(v) => setFilterState(prev => ({ ...prev, location: v }))}
+                  value={draft.location}
+                  onChange={(v) => setDraft(prev => ({ ...prev, location: v }))}
                   options={locationOptions}
                   variant="sidebar"
                   label="Location"
                   shortLabel="Area"
                   compact
                   ariaLabel="Location"
+                  searchable
+                  allowCustom
+                  searchPlaceholder="Type an area…"
                   icon={<MapPin className="w-4 h-4 text-emerald-600 shrink-0" />}
                 />
                 <SelectDropdown
-                  value={filterState.houseType}
-                  onChange={(v) => setFilterState(prev => ({ ...prev, houseType: v as HouseType | 'All' }))}
+                  value={draft.houseType}
+                  onChange={(v) => setDraft(prev => ({ ...prev, houseType: v as HouseType | 'All' }))}
                   options={houseTypeOptions}
                   variant="sidebar"
                   label="Property type"
                   shortLabel="Type"
                   compact
                   ariaLabel="Property type"
+                  searchable
+                  allowCustom
+                  searchPlaceholder="Type a house type…"
                   icon={<HomeIcon className="w-4 h-4 text-emerald-600 shrink-0" />}
                 />
                 <BudgetDropdown
-                  value={filterState.maxPrice}
-                  onChange={(val) => setFilterState(prev => ({ ...prev, maxPrice: val }))}
+                  value={draft.maxPrice}
+                  onChange={(val) => setDraft(prev => ({ ...prev, maxPrice: val }))}
                   variant="sidebar"
                   label="Price range"
                   shortLabel="Budget"
@@ -256,13 +344,17 @@ export const PropertyListPage: React.FC = () => {
                 <div className="sm:col-span-3 lg:col-span-1 flex items-stretch gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      // Filtering is live, so this scrolls to the results rather
-                      // than implying a round trip that never happens.
-                      document.getElementById('browse-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    }}
+                    onClick={runSearch}
                     aria-label="Search properties"
-                    className="h-full w-11 sm:w-auto flex-1 px-0 sm:px-5 rounded-lg sm:rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-lg shadow-emerald-600/20 transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
+                    /* A ring while the card holds something unapplied. The
+                       button is the only thing standing between the fields and
+                       the results now, so it has to look like the next step
+                       rather than like decoration beside three dropdowns. */
+                    className={`h-full w-11 sm:w-auto flex-1 px-0 sm:px-5 rounded-lg sm:rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-lg shadow-emerald-600/20 transition-all flex items-center justify-center gap-2 whitespace-nowrap ${
+                      hasPendingSearch
+                        ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-white dark:ring-offset-slate-900'
+                        : ''
+                    }`}
                   >
                     <Search className="w-4 h-4" />
                     <span className="hidden sm:inline">Search Properties</span>
@@ -335,19 +427,31 @@ export const PropertyListPage: React.FC = () => {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                    {similarProperties.map((prop) => (
-                      <PropertyCard key={prop.id} property={prop} />
+                    {/* Always below the fold — the offset keeps every one of
+                        these on the lazy path. */}
+                    {similarProperties.map((prop, i) => (
+                      <PropertyCard key={prop.id} property={prop} index={i + 3} />
                     ))}
                   </div>
                 </div>
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {orderedProperties.map((prop) => (
-                <PropertyCard key={prop.id} property={prop} />
-              ))}
-            </div>
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                {visibleProperties.map((prop, i) => (
+                  <PropertyCard key={prop.id} property={prop} index={i} />
+                ))}
+              </div>
+
+              {/* Sentinel: crossing into view (600px early) mounts the next
+                  batch, so the grid never visibly runs out. */}
+              {hasMore && (
+                <div ref={sentinelRef} className="py-8 flex justify-center" aria-hidden="true">
+                  <div className="h-8 w-8 rounded-full border-2 border-slate-300 dark:border-slate-700 border-t-emerald-500 animate-spin" />
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>

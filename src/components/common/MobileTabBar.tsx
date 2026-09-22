@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { ViewPage } from '../../types';
-import { Home, Search, MapPin, LayoutGrid, LogIn, LogOut } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { Home, Search, Heart, User } from 'lucide-react';
 
 /**
  * Each tab keeps its own colour, but only the current one wears it as a filled
@@ -22,7 +21,7 @@ const TABS = {
     chipActive: 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30',
     ring: 'focus-visible:outline-emerald-600',
   },
-  browse: {
+  search: {
     label: 'text-sky-700 dark:text-sky-400',
     iconIdle: 'text-sky-600/70 dark:text-sky-400/70',
     labelHover: 'group-hover:text-sky-700 dark:group-hover:text-sky-400',
@@ -31,25 +30,7 @@ const TABS = {
     chipActive: 'bg-sky-600 text-white shadow-md shadow-sky-600/30',
     ring: 'focus-visible:outline-sky-600',
   },
-  explore: {
-    label: 'text-violet-700 dark:text-violet-400',
-    iconIdle: 'text-violet-600/70 dark:text-violet-400/70',
-    labelHover: 'group-hover:text-violet-700 dark:group-hover:text-violet-400',
-    chipHover:
-      'group-hover:bg-violet-100 dark:group-hover:bg-violet-500/15 group-hover:text-violet-600 dark:group-hover:text-violet-400',
-    chipActive: 'bg-violet-600 text-white shadow-md shadow-violet-600/30',
-    ring: 'focus-visible:outline-violet-600',
-  },
-  login: {
-    label: 'text-amber-700 dark:text-amber-400',
-    iconIdle: 'text-amber-600/70 dark:text-amber-400/70',
-    labelHover: 'group-hover:text-amber-700 dark:group-hover:text-amber-400',
-    chipHover:
-      'group-hover:bg-amber-100 dark:group-hover:bg-amber-500/15 group-hover:text-amber-600 dark:group-hover:text-amber-400',
-    chipActive: 'bg-amber-500 text-white shadow-md shadow-amber-500/30',
-    ring: 'focus-visible:outline-amber-500',
-  },
-  logout: {
+  saved: {
     label: 'text-rose-700 dark:text-rose-400',
     iconIdle: 'text-rose-600/70 dark:text-rose-400/70',
     labelHover: 'group-hover:text-rose-700 dark:group-hover:text-rose-400',
@@ -58,13 +39,16 @@ const TABS = {
     chipActive: 'bg-rose-600 text-white shadow-md shadow-rose-600/30',
     ring: 'focus-visible:outline-rose-600',
   },
+  account: {
+    label: 'text-amber-700 dark:text-amber-400',
+    iconIdle: 'text-amber-600/70 dark:text-amber-400/70',
+    labelHover: 'group-hover:text-amber-700 dark:group-hover:text-amber-400',
+    chipHover:
+      'group-hover:bg-amber-100 dark:group-hover:bg-amber-500/15 group-hover:text-amber-600 dark:group-hover:text-amber-400',
+    chipActive: 'bg-amber-500 text-white shadow-md shadow-amber-500/30',
+    ring: 'focus-visible:outline-amber-500',
+  },
 } as const;
-
-/** The pair that used to sit as two separate rows in the header sheet. */
-const EXPLORE_LINKS: { page: ViewPage; label: string; Icon: typeof Home }[] = [
-  { page: 'locations', label: 'By location', Icon: MapPin },
-  { page: 'house_types', label: 'By type', Icon: LayoutGrid },
-];
 
 /**
  * Frosted glass without the gloss: a blurred, saturated backdrop under an even
@@ -86,40 +70,62 @@ const Tab = ({
   label,
   Icon,
   onClick,
-  expanded,
+  count = 0,
 }: {
   tone: keyof typeof TABS;
   active: boolean;
   label: string;
   Icon: typeof Home;
   onClick: () => void;
-  /** Set only on a tab that opens a sheet rather than navigating. */
-  expanded?: boolean;
+  /** Rendered as a badge on the chip when above zero. */
+  count?: number;
 }) => {
   const t = TABS[tone];
   return (
     <button
       type="button"
       onClick={onClick}
-      aria-expanded={expanded}
-      /* aria-current marks the tab a screen reader should announce as the
-         page you are on; the sheet tab is never a page, so it only ever
-         gets aria-expanded. */
-      aria-current={active && expanded === undefined ? 'page' : undefined}
+      /* Marks the tab a screen reader should announce as the page you are on. */
+      aria-current={active ? 'page' : undefined}
+      /* The badge itself is aria-hidden — read on its own it is a bare number
+         next to a word. Folding it into the tab's name is what makes the count
+         reach a screen reader at all, as "Saved, 3 saved houses". */
+      aria-label={count > 0 ? `${label}, ${count} saved ${count === 1 ? 'house' : 'houses'}` : undefined}
       /* 9px semibold went thin and grey on a high-DPI phone once the bar turned
          to glass; a step up in size, weight and contrast holds it. */
       className={`group flex-1 h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold transition-colors rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-3px] ${t.ring} ${
         active ? t.label : `text-slate-800 dark:text-slate-100 ${t.labelHover}`
       }`}
     >
+      {/* `relative` so the badge can hang off the chip's corner. It sits on
+          this span rather than the button because the button is a flex column
+          the full height of the bar — anchoring there put the badge level with
+          the label instead of the glyph. */}
       <span
-        className={`w-10 h-6 rounded-full flex items-center justify-center transition-all duration-200 group-active:scale-90 ${
+        className={`relative w-10 h-6 rounded-full flex items-center justify-center transition-all duration-200 group-active:scale-90 ${
           active
             ? t.chipActive
             : `bg-transparent ${t.iconIdle} ${t.chipHover} group-hover:scale-105`
         }`}
       >
         <Icon className="w-5 h-5" />
+        {/*
+          * The same count the header heart carries, in the same rose, because
+          * it is the same number — a wishlist that reads 1 up top and nothing
+          * down here looks like one of the two is broken.
+          *
+          * Capped at 9+: the badge is a fixed 16px circle, and a third digit
+          * either overflows it or shrinks the type past reading. Past nine the
+          * exact figure is not what anybody is using this for anyway.
+          */}
+        {count > 0 && (
+          <span
+            aria-hidden="true"
+            className="absolute -top-1 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center border-2 border-white dark:border-slate-900"
+          >
+            {count > 9 ? '9+' : count}
+          </span>
+        )}
       </span>
       {/* leading-none: the inherited 1.5 line-height padded the label's box
           below the glyphs, which tipped the whole stack visually upward. */}
@@ -129,13 +135,21 @@ const Tab = ({
 };
 
 /**
- * Phone-only tab bar pinned to the bottom of the screen: home, browse, the
- * explore pair, and the account tab, which signs a visitor in and signs an
- * account out. Sign Out otherwise lives only in the desktop user menu, which a
- * phone never shows. Saved sits in the header at every width.
+ * Phone-only tab bar pinned to the bottom of the screen.
+ *
+ * Four destinations, each a place rather than an action: Home, Search, Saved
+ * and Account. It previously carried Show All, an Explore sheet and a Log Out
+ * button — a mix of navigation and commands, with the two browse entry points
+ * competing for the same intent. Locations and House Types did not disappear
+ * with the Explore sheet; they are still linked from the footer, and the
+ * search page filters on both anyway.
+ *
+ * Sign Out moved to the header menu. It cannot live here: a tab bar is for
+ * going places, and an irreversible action sitting a thumb's width from Saved
+ * is a mis-tap waiting to happen.
  */
 export const MobileTabBar: React.FC = () => {
-  const { activePage, setActivePage, isLoggedIn, logout } = useApp();
+  const { activePage, setActivePage, isLoggedIn, savedPropertyIds } = useApp();
 
   /**
    * The bar drops away while the reader scrolls into the page and comes back
@@ -146,24 +160,6 @@ export const MobileTabBar: React.FC = () => {
   const [isHidden, setIsHidden] = useState(false);
   const lastScrollY = useRef(0);
 
-  /**
-   * The Explore tab is a pair, not a page, so it opens a small sheet above the
-   * bar rather than navigating. It closes on a pick, on an outside tap, and
-   * whenever the bar itself slides away on scroll.
-   */
-  const [isExploreOpen, setIsExploreOpen] = useState(false);
-  const navRef = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    if (!isExploreOpen) return;
-
-    const onPointerDown = (e: PointerEvent) => {
-      if (!navRef.current?.contains(e.target as Node)) setIsExploreOpen(false);
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [isExploreOpen]);
-
   useEffect(() => {
     lastScrollY.current = window.scrollY;
 
@@ -172,9 +168,7 @@ export const MobileTabBar: React.FC = () => {
       const delta = y - lastScrollY.current;
       if (Math.abs(delta) < 6) return;
 
-      const hide = y > 80 && delta > 0;
-      setIsHidden(hide);
-      if (hide) setIsExploreOpen(false);
+      setIsHidden(y > 80 && delta > 0);
       lastScrollY.current = y;
     };
 
@@ -183,17 +177,23 @@ export const MobileTabBar: React.FC = () => {
   }, []);
 
   const go = (page: ViewPage) => {
-    setIsExploreOpen(false);
     setActivePage(page);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const explorePages: ViewPage[] = EXPLORE_LINKS.map((l) => l.page);
-  const accountPages: ViewPage[] = ['profile', 'login', 'register'];
+  /*
+   * Which pages light which tab. A tab stays lit for the pages that belong to
+   * it, not just its own landing page, so a visitor filtering listings or
+   * reading their settings can still see where they are.
+   */
+  const searchPages: ViewPage[] = ['property_list', 'locations', 'house_types', 'property_details'];
+  const accountPages: ViewPage[] = [
+    'profile', 'login', 'register', 'settings', 'chat',
+    'tenant_dashboard', 'landlord_dashboard', 'caretaker_dashboard', 'admin_dashboard',
+  ];
 
   return (
     <nav
-      ref={navRef}
       aria-label="Primary"
       className={`sm:hidden fixed left-2 right-2 z-50 rounded-2xl transition-transform duration-300 ${GLASS}`}
       style={{
@@ -207,44 +207,6 @@ export const MobileTabBar: React.FC = () => {
           : 'translateY(0)',
       }}
     >
-      <AnimatePresence>
-        {isExploreOpen && (
-          <motion.div
-            /* x is animated rather than set with a class: motion writes the
-               whole transform, so a Tailwind -translate-x-1/2 would be lost. */
-            initial={{ opacity: 0, y: 8, scale: 0.98, x: '-50%' }}
-            animate={{ opacity: 1, y: 0, scale: 1, x: '-50%' }}
-            exit={{ opacity: 0, y: 8, scale: 0.98, x: '-50%' }}
-            transition={{ duration: 0.15, ease: 'easeOut' }}
-            /* Centred over the third of four tabs — the Search chip sits at
-               62.5% of the bar. Sized to its two labels (`w-max`) rather than
-               to the viewport: at half the screen the rows were mostly empty
-               space to the right of "By type". */
-            className={`absolute bottom-full mb-2 left-[62.5%] w-max min-w-[124px] max-w-[45vw] origin-bottom rounded-xl p-1.5 flex flex-col gap-1 ${GLASS}`}
-          >
-            {EXPLORE_LINKS.map(({ page, label, Icon }) => (
-              <button
-                key={page}
-                type="button"
-                onClick={() => go(page)}
-                className={`px-2.5 py-2 rounded-lg text-[11px] font-bold text-left whitespace-nowrap flex items-center gap-1.5 transition-colors ${
-                  activePage === page
-                    ? 'bg-violet-600 text-white'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-violet-100 hover:text-violet-700 dark:hover:bg-violet-500/20 dark:hover:text-violet-300 active:bg-violet-100 dark:active:bg-violet-500/20'
-                }`}
-              >
-                <Icon
-                  className={`w-3.5 h-3.5 shrink-0 ${
-                    activePage === page ? 'text-white' : 'text-violet-600 dark:text-violet-400'
-                  }`}
-                />
-                <span>{label}</span>
-              </button>
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       <div className="h-12 flex items-stretch">
         <Tab
           tone="home"
@@ -254,46 +216,34 @@ export const MobileTabBar: React.FC = () => {
           onClick={() => go('home')}
         />
         <Tab
-          tone="browse"
-          active={activePage === 'property_list'}
-          label="Show All"
-          /* Not a magnifier: this tab does not search, it opens the full
-             listings page, so it takes the grid the page actually renders.
-             Shares LayoutGrid with "By type" in the Explore sheet below —
-             chosen deliberately, the two never appear side by side. */
-          Icon={LayoutGrid}
+          tone="search"
+          active={searchPages.includes(activePage)}
+          label="Search"
+          /* The listings page carries the filter card — location, price, house
+             type, bedrooms — so searching and browsing are the same
+             destination. They used to be two tabs competing for one intent. */
+          Icon={Search}
           onClick={() => go('property_list')}
         />
         <Tab
-          tone="explore"
-          active={explorePages.includes(activePage) || isExploreOpen}
-          label="Search"
-          Icon={Search}
-          onClick={() => setIsExploreOpen((open) => !open)}
-          expanded={isExploreOpen}
+          tone="saved"
+          active={activePage === 'favourites'}
+          label="Saved"
+          Icon={Heart}
+          /* Straight off the same context value the header heart reads, so the
+             two cannot drift: there is one wishlist and it is counted once. */
+          count={savedPropertyIds.length}
+          onClick={() => go('favourites')}
         />
-        {isLoggedIn ? (
-          <Tab
-            tone="logout"
-            active={false}
-            label="Log Out"
-            Icon={LogOut}
-            onClick={() => {
-              logout();
-              // Signing out from a dashboard would otherwise leave the
-              // signed-in page on screen.
-              go('home');
-            }}
-          />
-        ) : (
-          <Tab
-            tone="login"
-            active={accountPages.includes(activePage)}
-            label="Login"
-            Icon={LogIn}
-            onClick={() => go('login')}
-          />
-        )}
+        <Tab
+          tone="account"
+          active={accountPages.includes(activePage)}
+          label="Account"
+          Icon={User}
+          /* One tab, two doors: a signed-in visitor gets their profile, and
+             everyone else gets the sign-in screen that leads to one. */
+          onClick={() => go(isLoggedIn ? 'profile' : 'login')}
+        />
       </div>
     </nav>
   );

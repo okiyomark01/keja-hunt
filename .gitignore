@@ -16,3 +16,6 @@ coverage/
 
 # Subagent-driven execution scratch
 .superpowers/
+
+# Reversal data for scripts/localiseImages.ts --rewrite
+backups/

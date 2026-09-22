@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { HouseType } from '../../types';
 import { bySize } from '../../utils/ordering';
 import { ArrowLeft } from 'lucide-react';
+import { imageSrcSet, MAX_WIDTH } from '../../utils/images';
 
 export const HouseTypesPage: React.FC = () => {
   const { setActivePage, setFilterState, resetFilters, houseTypes, houseTypeCounts } = useApp();
@@ -59,8 +60,11 @@ export const HouseTypesPage: React.FC = () => {
                   <>
                     <img
                       src={item.image}
+                      srcSet={imageSrcSet(item.image, MAX_WIDTH.card)}
+                      sizes="(min-width: 1024px) 320px, (min-width: 640px) 45vw, 90vw"
                       alt=""
                       loading="lazy"
+                      decoding="async"
                       className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 motion-safe:group-hover:scale-105"
                     />
                     <span className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-transparent" />

@@ -143,7 +143,7 @@ export const AdminDashboard: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 py-6 transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-        <BackBar to="home" label="Back to Home" tone="dark" />
+        <BackBar to="home" tone="dark" />
 
         {/* Header — sticky under the site header (h-14) and one row deep, so
             the menu and health check stay reachable down a long audit list. */}

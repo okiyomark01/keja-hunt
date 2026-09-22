@@ -3,10 +3,10 @@ import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { dashboardPageForRole } from './BackBar';
 import { useTheme } from '../../context/ThemeContext';
+import { useScrollLock } from '../../hooks/useScrollLock';
 import {
   Home, Search, Bell, Heart, Sun, Moon, Menu, X, ChevronDown, Shield,
-  House, Key, Settings, User, LogOut, MessageSquare, Sparkles, PlusCircle, LogIn,
-  MapPin, LayoutGrid, Compass
+  House, Key, Settings, User, LogOut, MessageSquare, Sparkles, PlusCircle, LogIn
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { UserRole, ViewPage } from '../../types';
@@ -32,10 +32,43 @@ const MOBILE_ROW_IDLE =
 const MOBILE_ROW_ACTIVE =
   'bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white ring-1 ring-emerald-500/50';
 
-/** The two browse destinations that sit under the single "Explore homes" row. */
-const BROWSE_LINKS = [
-  { page: 'locations' as ViewPage, label: 'By location', Icon: MapPin },
-  { page: 'house_types' as ViewPage, label: 'By type', Icon: LayoutGrid },
+/**
+ * The house-hunting rows, in the order a hunter wants them.
+ *
+ * Browse and Search share a destination — the listings page carries the filter
+ * card — so Search is marked with an intent that opens and scrolls to that
+ * card on arrival. Without it the two rows would be the same tap twice.
+ *
+ * "My Viewings / Bookings" is deliberately absent: there is no booking feature
+ * behind it yet, and a menu row that opens an empty page is worse than no row.
+ * Add it here when the feature lands.
+ */
+const PRIMARY_LINKS: {
+  page: ViewPage;
+  label: string;
+  Icon: typeof Home;
+  intent?: 'search';
+  /** Raises the sign-in wall instead of navigating when nobody is signed in. */
+  requiresAuth?: true;
+}[] = [
+  { page: 'property_list', label: 'Browse Homes', Icon: House },
+  { page: 'property_list', label: 'Search Properties', Icon: Search, intent: 'search' },
+  { page: 'favourites', label: 'Saved Homes', Icon: Heart },
+  // Enquiries are conversations with a caretaker about a specific building —
+  // `ChatConversation` carries the propertyId — so the chat page already *is*
+  // the inquiries list, under a name that does not say so.
+  //
+  // The row stays visible to a signed-out visitor, the same as Saved Homes:
+  // hiding it hides that the feature exists. What it must not do is what it
+  // did at first — swap silently to the login screen, which reads as the menu
+  // having sent you somewhere you did not ask for.
+  { page: 'chat', label: 'My Inquiries', Icon: MessageSquare, requiresAuth: true },
+];
+
+/** Everything that is not house-hunting, kept below a rule. */
+const SECONDARY_LINKS: { page: ViewPage; label: string }[] = [
+  { page: 'about', label: 'About' },
+  { page: 'contact', label: 'Contact' },
 ];
 
 export const Navbar: React.FC = () => {
@@ -52,7 +85,9 @@ export const Navbar: React.FC = () => {
     navigateToProperty,
     addToast,
     siteContent,
-    currentUser
+    currentUser,
+    requestSearchFocus,
+    openAuthModal,
   } = useApp();
 
   // Read directly rather than through AppContext: this is about the raw
@@ -86,16 +121,10 @@ export const Navbar: React.FC = () => {
   }, []);
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isBrowseOpen, setIsBrowseOpen] = useState(false);
 
-  /** Highlight the collapsed parent when the current page is one of its children. */
-  const isBrowseSectionActive = BROWSE_LINKS.some((link) => link.page === activePage);
+  /** The sheet covers the page, so the page behind it must not drag along. */
+  useScrollLock(isMobileMenuOpen);
 
-  /** Open the group on entry when it owns the current page; collapse on close. */
-  useEffect(() => {
-    if (isMobileMenuOpen) setIsBrowseOpen(isBrowseSectionActive);
-    else setIsBrowseOpen(false);
-  }, [isMobileMenuOpen, isBrowseSectionActive]);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
 
@@ -505,7 +534,7 @@ export const Navbar: React.FC = () => {
             initial={{ opacity: 0, y: -8, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ duration: 0.15, ease: 'easeOut' }}
-            className="lg:hidden absolute right-3 sm:right-6 top-full mt-2 w-1/2 min-w-[190px] max-w-xs h-[calc(100dvh-7.5rem-env(safe-area-inset-bottom))] sm:h-[calc(100dvh-4.5rem)] origin-top-right rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-3 flex flex-col gap-3 overflow-y-auto z-50"
+            className="lg:hidden absolute right-3 sm:right-6 top-full mt-2 w-1/2 min-w-[190px] max-w-xs h-[calc(100dvh-7.5rem-env(safe-area-inset-bottom))] sm:h-[calc(100dvh-4.5rem)] origin-top-right rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-3 flex flex-col gap-3 overflow-y-auto overscroll-contain z-50"
           >
             <div className="flex items-center justify-between gap-2 shrink-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
@@ -548,7 +577,57 @@ export const Navbar: React.FC = () => {
                 </>
               )}
 
-              {navLinks.map((link) => (
+              {/* The primary group: the four places a house hunter actually
+                  goes. Ordered by how often they are wanted, not by site
+                  structure. */}
+              {PRIMARY_LINKS.map(({ page, label, Icon, intent, requiresAuth }) => (
+                <button
+                  key={label}
+                  onClick={() => {
+                    // Close first either way: leaving the sheet open behind the
+                    // sign-in wall stacks two overlays, and both lock scroll.
+                    setIsMobileMenuOpen(false);
+
+                    if (requiresAuth && !isLoggedIn) {
+                      openAuthModal('message');
+                      addToast(
+                        'Login Required',
+                        'Please log in to see your inquiries with caretakers and landlords.',
+                        'info'
+                      );
+                      return;
+                    }
+
+                    setActivePage(page);
+                    // "Search Properties" and "Browse Homes" share a
+                    // destination; the intent is what makes them differ, by
+                    // opening the filter card on arrival.
+                    if (intent === 'search') requestSearchFocus();
+                  }}
+                  className={`px-3 py-2.5 rounded-xl text-xs font-semibold text-left transition-all duration-150 flex items-center gap-2 ${
+                    activePage === page && intent !== 'search'
+                      ? MOBILE_ROW_ACTIVE
+                      : MOBILE_ROW_IDLE
+                  }`}
+                >
+                  <Icon
+                    className={`w-3.5 h-3.5 ${
+                      activePage === page && intent !== 'search'
+                        ? 'text-white'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  />
+                  <span>{label}</span>
+                </button>
+              ))}
+
+              {/* Secondary group. About, Contact and the theme switch are not
+                  house-hunting, so they sit below a rule rather than competing
+                  with the rows above. The separator is the whole point: it is
+                  what stops the list reading as eight equal choices. */}
+              <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+
+              {SECONDARY_LINKS.map((link) => (
                 <button
                   key={link.page}
                   onClick={() => {
@@ -564,85 +643,19 @@ export const Navbar: React.FC = () => {
                   {link.label}
                 </button>
               ))}
-
-              {/* Browse entry points that used to be sections on the landing
-                  page. Both live under one collapsible row so the sheet keeps a
-                  single "browse" affordance instead of two competing ones.
-                  Hidden on phones, where the bottom tab bar carries it. */}
-              <div className="hidden sm:flex flex-col gap-2">
-                <button
-                  onClick={() => setIsBrowseOpen((open) => !open)}
-                  aria-expanded={isBrowseOpen}
-                  className={`px-3 py-2.5 rounded-xl text-xs font-semibold text-left transition-all duration-150 flex items-center gap-2 ${
-                    isBrowseSectionActive && !isBrowseOpen
-                      ? MOBILE_ROW_ACTIVE
-                      : MOBILE_ROW_IDLE
-                  }`}
-                >
-                  <Compass
-                    className={`w-3.5 h-3.5 ${
-                      isBrowseSectionActive && !isBrowseOpen
-                        ? 'text-white'
-                        : 'text-emerald-600 dark:text-emerald-400'
-                    }`}
-                  />
-                  <span>Explore homes</span>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 ml-auto transition-transform duration-150 ${
-                      isBrowseOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                <AnimatePresence initial={false}>
-                  {isBrowseOpen && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.15, ease: 'easeOut' }}
-                      className="overflow-hidden"
-                    >
-                      <div className="flex flex-col gap-2 pl-3 border-l border-slate-200 dark:border-slate-700 ml-1.5">
-                        {BROWSE_LINKS.map(({ page, label, Icon }) => (
-                          <button
-                            key={page}
-                            onClick={() => {
-                              setActivePage(page);
-                              setIsMobileMenuOpen(false);
-                            }}
-                            className={`px-3 py-2.5 rounded-xl text-xs font-semibold text-left transition-all duration-150 flex items-center gap-2 ${
-                              activePage === page
-                                ? MOBILE_ROW_ACTIVE
-                                : MOBILE_ROW_IDLE
-                            }`}
-                          >
-                            <Icon
-                              className={`w-3.5 h-3.5 ${
-                                activePage === page
-                                  ? 'text-white'
-                                  : 'text-emerald-600 dark:text-emerald-400'
-                              }`}
-                            />
-                            <span>{label}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
             </div>
 
-            {/* Theme lives here on phones: the header row cannot fit another
-                44px target without crushing the brand. */}
+            {/* Theme lives here at every width. On phones it is the only
+                switch — the header row cannot fit another 44px target without
+                crushing the brand — and from `sm` it mirrors the header icon so
+                the sheet's contents do not change between breakpoints. */}
             <button
               onClick={toggleTheme}
               /* The visible label is just the destination — "Dark mode" — but a
                  screen reader hearing that alone cannot tell a state from an
                  action, so the full phrasing stays in the accessible name. */
               aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className={`sm:hidden px-3 py-2.5 rounded-xl text-xs font-semibold text-left flex items-center gap-2 transition-all duration-150 ${MOBILE_ROW_IDLE}`}
+              className={`px-3 py-2.5 rounded-xl text-xs font-semibold text-left flex items-center gap-2 transition-all duration-150 ${MOBILE_ROW_IDLE}`}
             >
               {theme === 'dark'
                 ? <Sun className="w-3.5 h-3.5 text-amber-400" />
@@ -653,11 +666,30 @@ export const Navbar: React.FC = () => {
             {/* Foot of the sheet: Login for a visitor, active persona once they
                 are signed in — a signed-out visitor has no persona yet. */}
             {isLoggedIn ? (
-              <div className="mt-auto pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between flex-wrap gap-x-2 gap-y-1">
-                <span className="text-xs font-semibold text-slate-500">Active Persona:</span>
-                <span className="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-xs font-bold capitalize">
-                  {userRole}
-                </span>
+              <div className="mt-auto pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2">
+                <div className="flex items-center justify-between flex-wrap gap-x-2 gap-y-1">
+                  <span className="text-xs font-semibold text-slate-500">Active Persona:</span>
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-xs font-bold capitalize">
+                    {userRole}
+                  </span>
+                </div>
+
+                {/* Sign Out lives here because the avatar menu that used to
+                    carry it is `hidden sm:block`, and the tab bar that used to
+                    carry it on phones is now four destinations with no room
+                    for an action. Without this row a phone cannot sign out at
+                    all. It is last, and visually quieter than the rows above,
+                    so it is never the thing a thumb finds by accident. */}
+                <button
+                  onClick={() => {
+                    logout();
+                    setIsMobileMenuOpen(false);
+                  }}
+                  className="px-3 py-2.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 active:bg-rose-200 dark:active:bg-rose-900/60 flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
+                </button>
               </div>
             ) : authStatus === 'incomplete' ? (
               <button

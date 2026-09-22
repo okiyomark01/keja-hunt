@@ -3,10 +3,10 @@ import { useApp } from '../../context/AppContext';
 import { ProfilePhotoPicker } from '../common/ProfilePhotoPicker';
 import { SignInMethodsCard } from '../common/SignInMethodsCard';
 import { BackBar } from '../common/BackBar';
-import { ShieldCheck, CheckCircle2, Edit3, X, Check } from 'lucide-react';
+import { ShieldCheck, CheckCircle2, Edit3, X, Check, LogOut } from 'lucide-react';
 
 export const ProfilePage: React.FC = () => {
-  const { userRole, addToast, currentUser, updateAccount, backendLive } = useApp();
+  const { userRole, addToast, currentUser, updateAccount, backendLive, logout } = useApp();
 
   // Draft state, so an abandoned edit leaves the account untouched.
   const [isEditing, setIsEditing] = useState(false);
@@ -43,7 +43,7 @@ export const ProfilePage: React.FC = () => {
   return (
     <div className="bg-slate-50 dark:bg-slate-950 py-6 transition-colors">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-        <BackBar />
+        <BackBar to="home" />
 
         {/* Profile Card */}
         <div className="rounded-3xl glass-card border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-xl bg-white dark:bg-slate-900">
@@ -162,6 +162,39 @@ export const ProfilePage: React.FC = () => {
         {/* With a backend there is no password; the card lists linked sign-in
             methods instead. The local-mode prototype keeps the old one. */}
         <SignInMethodsCard />
+
+        {/*
+          * Signing out lives here as well as in the header menu.
+          *
+          * This is the account screen — it is where somebody goes to deal with
+          * their account, and leaving it was the one thing they could not do
+          * from here. On a phone the header control is behind the hamburger,
+          * so the path was: open the menu you just navigated away from, find
+          * the item, press it. A button on the page it belongs to is shorter.
+          *
+          * `logout` rather than the raw `auth.signOut`: it also clears the
+          * wishlist and the inbox, both of which belong to the account and not
+          * to the browser, and sends whoever is left back to the landing page.
+          */}
+        <div className="rounded-3xl glass-card border border-slate-200/80 dark:border-slate-800 shadow-xl bg-white dark:bg-slate-900 p-5 sm:p-6">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                Sign out
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed mt-0.5">
+                Ends this session on this device. Your saved houses stay on your account.
+              </p>
+            </div>
+            <button
+              onClick={logout}
+              className="shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-extrabold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 hover:bg-rose-100 dark:hover:bg-rose-950/70 transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Sign out</span>
+            </button>
+          </div>
+        </div>
 
       </div>
     </div>

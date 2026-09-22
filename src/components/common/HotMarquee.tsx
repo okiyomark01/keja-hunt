@@ -70,7 +70,7 @@ export const HotMarquee: React.FC = () => {
   const current = promoted[Math.min(index, promoted.length - 1)];
 
   return (
-    <div className="mt-6 flex justify-center relative z-10">
+    <div className="mt-2 sm:mt-6 flex justify-center relative z-10">
       <div className="relative w-full max-w-xl">
         <button
           type="button"

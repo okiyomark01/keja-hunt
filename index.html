@@ -40,6 +40,16 @@
     <meta name="twitter:description" content="Verified rentals with zero viewing fees." />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <!-- Every listing photo comes from one of these two hosts, and none of
+         them are discoverable until React has mounted and rendered a card. By
+         then the DNS lookup, TCP handshake and TLS negotiation are all still
+         ahead of the first byte. Opening the connections up front takes that
+         round-trip off the critical path — it is most of the wait on a phone
+         over mobile data, where each handshake is expensive. -->
+    <link rel="preconnect" href="https://images.unsplash.com" crossorigin>
+    <link rel="preconnect" href="https://firebasestorage.googleapis.com" crossorigin>
+    <!-- Firestore is opened by the app shell on load for the same reason. -->
+    <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
     <!-- Montserrat is here for its true italic. Manrope, the body face, ships
          upright only, so `font-style: italic` on it gets a synthetic slant the
          browser shears out of the upright outlines — passable at small sizes,

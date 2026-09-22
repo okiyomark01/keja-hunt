@@ -42,9 +42,14 @@ const MUTED_CHIP_CLASSES =
   'border-slate-700 bg-slate-950/60 text-slate-200 hover:border-emerald-500 hover:text-emerald-400';
 
 /**
- * A single non-wrapping row of chips. Touch devices swipe it directly; pointer
- * devices get arrow buttons, which only appear when there is actually somewhere
- * to scroll in that direction.
+ * A single non-wrapping row of chips. Swipeable everywhere, and backed by arrow
+ * buttons at every width, which only appear when there is actually somewhere to
+ * scroll in that direction.
+ *
+ * The arrows used to be desktop-only, on the reasoning that a touch screen can
+ * simply swipe. What that missed is discoverability: a row that ends flush at
+ * the edge of a phone gives no sign it continues, so the chips past the fold
+ * were never found. The arrow is the affordance, not just the mechanism.
  */
 export const ChipScroller: React.FC<ChipScrollerProps> = ({
   items,
@@ -127,12 +132,12 @@ export const ChipScroller: React.FC<ChipScrollerProps> = ({
     <div className={`relative ${className}`}>
       {canScrollLeft && (
         <>
-          <div className="hidden sm:block pointer-events-none absolute left-0 inset-y-0 w-10 bg-gradient-to-r from-slate-900 to-transparent z-10" />
+          <div className="block pointer-events-none absolute left-0 inset-y-0 w-8 sm:w-10 bg-gradient-to-r from-slate-900 to-transparent z-10" />
           <button
             type="button"
             onClick={() => scrollBy(-1)}
             aria-label="Scroll left"
-            className="hidden sm:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full items-center justify-center bg-slate-800 border border-slate-700 text-slate-200 hover:border-emerald-500 hover:text-emerald-400 transition-colors shadow-md"
+            className="flex absolute left-0 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full items-center justify-center bg-slate-800 border border-slate-700 text-slate-200 hover:border-emerald-500 hover:text-emerald-400 transition-colors shadow-md"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -166,12 +171,12 @@ export const ChipScroller: React.FC<ChipScrollerProps> = ({
 
       {canScrollRight && (
         <>
-          <div className="hidden sm:block pointer-events-none absolute right-0 inset-y-0 w-10 bg-gradient-to-l from-slate-900 to-transparent z-10" />
+          <div className="block pointer-events-none absolute right-0 inset-y-0 w-8 sm:w-10 bg-gradient-to-l from-slate-900 to-transparent z-10" />
           <button
             type="button"
             onClick={() => scrollBy(1)}
             aria-label="Scroll right"
-            className="hidden sm:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full items-center justify-center bg-slate-800 border border-slate-700 text-slate-200 hover:border-emerald-500 hover:text-emerald-400 transition-colors shadow-md"
+            className="flex absolute right-0 top-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full items-center justify-center bg-slate-800 border border-slate-700 text-slate-200 hover:border-emerald-500 hover:text-emerald-400 transition-colors shadow-md"
           >
             <ChevronRight className="w-4 h-4" />
           </button>

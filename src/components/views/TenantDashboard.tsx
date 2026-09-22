@@ -12,7 +12,7 @@ export const TenantDashboard: React.FC = () => {
   return (
     <div className="bg-slate-50 dark:bg-slate-950 py-5 transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
-        <BackBar to="home" label="Back to Home" />
+        <BackBar to="home" />
 
         {/* Header Banner — sticky under the site header (h-14) and one row
             deep, so Browse and Chat stay reachable down a long wishlist. */}

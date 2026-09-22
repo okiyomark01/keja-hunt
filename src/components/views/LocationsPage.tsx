@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { ZONE_ORDER, ZONE_LABELS } from '../../types';
 import { byName } from '../../utils/ordering';
 import { ArrowLeft, Search, Star, X } from 'lucide-react';
+import { imageSrcSet, MAX_WIDTH } from '../../utils/images';
 
 /**
  * A wall of identical emerald discs made 166 estates impossible to tell apart,
@@ -174,8 +175,14 @@ export const LocationsPage: React.FC = () => {
                             <>
                               <img
                                 src={loc.image}
+                                // A tile is 56–64px tall and a fraction of a
+                                // row wide. The stored URL is 800px, and this
+                                // page shows dozens of them at once.
+                                srcSet={imageSrcSet(loc.image, MAX_WIDTH.thumb)}
+                                sizes="(min-width: 1024px) 180px, (min-width: 640px) 25vw, 33vw"
                                 alt=""
                                 loading="lazy"
+                                decoding="async"
                                 className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 motion-safe:group-hover:scale-105"
                               />
                               <span className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent" />

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { House, Phone, Mail, MapPin, ShieldCheck, Send, CheckCircle2, Heart } from 'lucide-react';
+import { House, Phone, Mail, MapPin, Send, CheckCircle2, Heart } from 'lucide-react';
 
 /**
  * `onPhone` marks the handful that survive on a phone, where the tab bar and
@@ -53,10 +53,6 @@ export const Footer: React.FC = () => {
               <span className="text-base sm:text-xl font-extrabold tracking-tight text-white">
                 {siteContent.header.brandName}
               </span>
-              <span className="sm:hidden flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-800 text-emerald-400 text-[10px] font-semibold whitespace-nowrap">
-                <ShieldCheck className="w-3 h-3 text-amber-400" />
-                <span>M-Pesa Verified</span>
-              </span>
             </div>
             <p className="hidden sm:block text-[10px] sm:text-xs text-slate-400 leading-snug max-w-sm line-clamp-2">
               {siteContent.footer.description || siteContent.footer.aboutText || 'Kenya’s award-winning rental marketplace. We eliminate fraudulent agent viewing fees and connect tenants directly with verified landlords and caretakers across Nairobi and major towns.'}
@@ -73,10 +69,6 @@ export const Footer: React.FC = () => {
               <span className="hidden sm:flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span>{siteContent.footer.officeLocation || '5th Floor, Greenhouse Building, Ngong Road, Nairobi'}</span>
-              </span>
-              <span className="hidden sm:flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-800 text-emerald-400 font-semibold whitespace-nowrap">
-                <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
-                <span>M-Pesa &amp; Title Verified</span>
               </span>
             </div>
           </div>

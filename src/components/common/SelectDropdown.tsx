@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { ChevronDown, Check } from 'lucide-react';
+import { ChevronDown, Check, Search, CornerDownLeft } from 'lucide-react';
 
 export interface SelectOption {
   value: string;
@@ -41,6 +41,28 @@ interface SelectDropdownProps {
    * the list cannot run off screen.
    */
   menuAlign?: 'left' | 'right';
+  /**
+   * Puts a filter box at the top of the open panel.
+   *
+   * Worth it once a list stops being scannable — the area field carries 166
+   * options, and finding one meant scrolling six rows at a time.
+   */
+  searchable?: boolean;
+  /**
+   * Lets the typed text be chosen even when it matches no option.
+   *
+   * The lists here are not closed sets. Nairobi has more estates than any
+   * taxonomy will hold, and somebody whose area is missing was previously told
+   * only that it was not on the menu. Committing the raw text hands it to the
+   * filter, which finds nothing and says so on a screen built for exactly that
+   * — with "show everything nearby" to fall back on. That is a better answer
+   * than no way to ask the question.
+   *
+   * Requires `searchable`; there is nowhere to type without it.
+   */
+  allowCustom?: boolean;
+  /** Placeholder for the filter box. Defaults to a generic "Search…". */
+  searchPlaceholder?: string;
 }
 
 /**
@@ -67,13 +89,86 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   compact = false,
   shortLabel,
   menuAlign = 'left',
+  searchable = false,
+  allowCustom = false,
+  searchPlaceholder,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const isHero = variant === 'hero';
   const selected = options.find(o => o.value === value);
+
+  /**
+   * A value typed rather than picked. Without this the control falls back to
+   * its placeholder whenever `value` matches no option — so a visitor who
+   * typed their own area would watch it vanish from the closed field and
+   * reasonably conclude it had not been accepted.
+   */
+  const customValue = !selected && value ? value : null;
+
+  const needle = query.trim().toLowerCase();
+  const matches = needle
+    ? options.filter(o =>
+        o.label.toLowerCase().includes(needle) ||
+        o.value.toLowerCase().includes(needle) ||
+        (o.short?.toLowerCase().includes(needle) ?? false))
+    : options;
+
+  // An exact hit means the list already offers it, so the "use what I typed"
+  // row would be a second button doing the same thing.
+  const hasExact = options.some(
+    o => o.label.toLowerCase() === needle || o.value.toLowerCase() === needle
+  );
+  const showCustomRow = allowCustom && needle.length > 0 && !hasExact;
+
+  const commit = (next: string) => {
+    onChange(next);
+    setIsOpen(false);
+    /*
+     * Focus goes back to the field it came from. Closing the panel unmounts
+     * whatever held focus, which otherwise drops it on <body> — and from there
+     * a keyboard visitor has to tab in from the top of the page again to reach
+     * the next field. Landing on the trigger means the next Tab is the next
+     * filter along, which is the order somebody filling this in is working in.
+     */
+    triggerRef.current?.focus();
+  };
+
+  /*
+   * Enter picks a value. It does not run the search.
+   *
+   * This panel usually sits inside the hero's <form>, whose submit button is
+   * the magnifying glass — so an Enter that reaches the form submits it, and
+   * choosing an area would fire the search before the visitor had said
+   * anything about type or budget. Enter here means "yes, that one", and the
+   * search waits for the button.
+   *
+   * Both calls are needed and they do different jobs: preventDefault stops the
+   * browser's implicit form submission, and stopPropagation keeps the keypress
+   * from reaching any handler the surrounding page has on the form. Answering
+   * one and not the other leaves the other route open.
+   */
+  const handleSearchKey = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    /*
+     * An empty box means nothing has been chosen, so Enter must not choose.
+     * It used to commit `matches[0]` — and with no query every option matches,
+     * so pressing Enter on an untouched field silently selected whatever
+     * happened to sort first. A filter nobody set is the worst kind.
+     */
+    if (!needle) return;
+
+    if (matches.length > 0) commit(matches[0].value);
+    else if (showCustomRow) commit(query.trim());
+  };
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -95,17 +190,32 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   }, [isOpen]);
 
   // Opening on a long list should land on the current choice, not the top.
+  // Skipped while filtering: the results are a short list of their own, and
+  // scrolling it to wherever the old selection sits hides the top match.
   useEffect(() => {
-    if (!isOpen || !listRef.current) return;
+    if (!isOpen || !listRef.current || needle) return;
     const active = listRef.current.querySelector('[data-selected="true"]');
     if (active instanceof HTMLElement) {
       listRef.current.scrollTop = Math.max(0, active.offsetTop - 40);
     }
-  }, [isOpen]);
+  }, [isOpen, needle]);
+
+  /*
+   * The filter box starts empty every time and takes focus on open.
+   *
+   * Keeping the last query would mean reopening the field to a filtered list
+   * with no obvious reason for the missing options. Focusing is what makes
+   * this typable without a second tap — the point of the feature.
+   */
+  useEffect(() => {
+    if (!isOpen) { setQuery(''); return; }
+    if (searchable) inputRef.current?.focus();
+  }, [isOpen, searchable]);
 
   return (
     <div ref={containerRef} className={`relative w-full ${className}`}>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setIsOpen(open => !open)}
         aria-haspopup="listbox"
@@ -144,7 +254,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
           <span className={`block font-semibold truncate leading-tight ${
             compact ? 'text-[11px] sm:text-[13px]' : 'text-[13px]'
           } ${
-            !selected && placeholder
+            !selected && !customValue && placeholder
               ? (isHero ? 'text-slate-500' : 'text-slate-400 dark:text-slate-500')
               : ''
           }`}>
@@ -155,6 +265,8 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                   <span className="hidden sm:inline">{selected.label}</span>
                 </>
               ) : selected.label
+            ) : customValue ? (
+              customValue
             ) : (
               compact && shortPlaceholder ? (
                 <>
@@ -188,13 +300,83 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
               : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100'
           }`}
         >
+          {searchable && (
+            <div className={`relative mb-1.5 ${isHero ? '' : ''}`}>
+              <Search className={`absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none ${
+                isHero ? 'text-slate-500' : 'text-slate-400'
+              }`} />
+              <input
+                ref={inputRef}
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={handleSearchKey}
+                placeholder={searchPlaceholder ?? 'Search…'}
+                aria-label={`Search ${ariaLabel}`}
+                /*
+                 * 13px and medium, against the 16px semibold this started at.
+                 *
+                 * The 16px was an iOS guard, not a choice — Safari zooms the
+                 * whole page when a focused input is under 16px, and this one
+                 * sits in an absolutely positioned panel that the zoom drags
+                 * off screen. It is given up deliberately: at 16px semibold
+                 * the query was set larger and heavier than the options it
+                 * filters, so the thing being typed shouted over the list it
+                 * was meant to be searching.
+                 *
+                 * Android Chrome does not do this, which is most of the phones
+                 * here. If it needs reverting for iOS, `text-base sm:text-xs`
+                 * is the line that was here.
+                 */
+                className={`w-full h-9 pl-8 pr-2.5 rounded-xl text-[13px] sm:text-xs font-medium outline-none transition-colors ${
+                  isHero
+                    ? 'bg-slate-950 border border-slate-700 text-white placeholder:text-slate-500 focus:border-emerald-500'
+                    : 'bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-emerald-500'
+                }`}
+              />
+            </div>
+          )}
+
           <ul
             ref={listRef}
             role="listbox"
             aria-label={ariaLabel}
             className="max-h-[15rem] overflow-y-auto"
           >
-            {options.map((option) => {
+            {/*
+              * The escape hatch, first in the list rather than last.
+              *
+              * It appears exactly when the filter has found nothing or nothing
+              * exact, which is the moment somebody is deciding whether this
+              * field can take their answer at all. At the bottom of a scrolled
+              * list it would be below the fold precisely when it is needed.
+              */}
+            {showCustomRow && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => commit(query.trim())}
+                  className={`w-full h-10 px-3 rounded-xl flex items-center justify-between gap-2 text-xs font-semibold text-left transition-colors ${
+                    isHero
+                      ? 'text-emerald-400 hover:bg-slate-800'
+                      : 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span className="truncate">Use “{query.trim()}”</span>
+                  <CornerDownLeft className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                </button>
+              </li>
+            )}
+
+            {matches.length === 0 && !showCustomRow && (
+              <li className={`h-10 px-3 flex items-center text-xs font-semibold ${
+                isHero ? 'text-slate-500' : 'text-slate-400'
+              }`}>
+                Nothing matches “{query.trim()}”
+              </li>
+            )}
+
+            {matches.map((option) => {
               const isSelected = option.value === value;
               return (
                 <li key={option.value}>
@@ -203,10 +385,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                     role="option"
                     aria-selected={isSelected}
                     data-selected={isSelected}
-                    onClick={() => {
-                      onChange(option.value);
-                      setIsOpen(false);
-                    }}
+                    onClick={() => commit(option.value)}
                     className={`w-full h-10 px-3 rounded-xl flex items-center justify-between gap-2 text-xs font-semibold text-left transition-colors ${
                       isSelected
                         ? 'bg-emerald-600 text-white'

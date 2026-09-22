@@ -135,7 +135,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         authorName: 'Achieng Omondi',
         role: 'Software Engineer',
         location: 'Kilimani, Nairobi',
-        avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
+        avatar: '/listings/1534528741775-53994a69daeb-1024.webp',
         rating: 5,
         comment: 'I saved over 6,000 KSh in viewing fees! Watched the unit video tour at night, called caretaker Samuel first thing in the morning, and saw the house by 10 AM.'
       },
@@ -144,7 +144,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         authorName: 'David Mutua',
         role: 'Bank Analyst',
         location: 'Westlands, Nairobi',
-        avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
+        avatar: '/listings/1507003211169-0a1dd7228f2d-1024.webp',
         rating: 5,
         comment: 'The water pressure tag was 100% accurate. Living in Kilimani now with 24/7 borehole water as advertised. Zero regrets.'
       },
@@ -153,7 +153,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         authorName: 'Wanjiku Mwangi',
         role: 'Architect',
         location: 'Ruaka, Kiambu',
-        avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=200&q=80',
+        avatar: '/listings/1517841905240-472988babdf9-1024.webp',
         rating: 5,
         comment: 'As a landlord with 34 units in Ruaka, listing my story building took 5 minutes. All my vacant units were filled within 2 weeks!'
       }
@@ -196,7 +196,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     description: 'Fill vacant units 3x faster with zero agent commissions. Register your story building block today and manage unit video tours directly.',
     primaryBtnText: 'List Story Building First',
     secondaryBtnText: 'Talk to Compliance Team',
-    bgImageUrl: 'https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&w=1200&q=80'
+    bgImageUrl: '/listings/1560518883-ce09059eeffa-1024.webp'
   },
   footer: {
     companyName: 'keja-hunt',

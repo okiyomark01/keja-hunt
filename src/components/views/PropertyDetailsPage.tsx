@@ -13,6 +13,7 @@ import { MapActions } from '../common/MapActions';
 import { ShareSheet } from '../common/ShareSheet';
 import { propertyShareUrl } from '../../utils/share';
 import { hasValidCoords, formatAddress, googleMapsLandmarkUrl } from '../../utils/maps';
+import { imageSrcSet, IMAGE_SIZES, MAX_WIDTH } from '../../utils/images';
 import { useSwipe } from '../../utils/useSwipe';
 import { slideVariants, slideTransition } from '../../utils/carouselMotion';
 import { ReportUserModal, type ReportTarget } from '../common/ReportUserModal';
@@ -151,18 +152,16 @@ export const PropertyDetailsPage: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
         {/* Top Breadcrumb & Back */}
         <div className="flex items-center justify-between gap-3">
-          {/* Two ways out. The listings are where you almost certainly came
-              from, but a signed-in account reaching a details page from its
-              own portal had no route back to it — the navbar menu was the
-              only one, and on a phone that is two taps behind a hamburger. */}
+          {/* One way out, and it is the listings.
+              A second bar back to the signed-in role's own portal used to sit
+              beside this one. It was answering a real question — an account
+              that reached a details page from its dashboard had no route back
+              — but two stacked "Back to…" rows read as a choice about where
+              you came from, which is not a thing a visitor should have to
+              answer. The portal is in the account dropdown, which is where
+              somebody already looks for it. */}
           <div className="flex items-center gap-2 sm:gap-3 flex-wrap min-w-0">
-            <BackBar to="property_list" label="Back to Property Listings" />
-            {isLoggedIn && (
-              <>
-                <span className="hidden sm:block h-3 w-px bg-slate-300 dark:bg-slate-700 shrink-0" />
-                <BackBar />
-              </>
-            )}
+            <BackBar to="property_list" />
           </div>
 
           <div className="flex items-center gap-2">
@@ -243,7 +242,14 @@ export const PropertyDetailsPage: React.FC = () => {
                   exit="exit"
                   transition={slideTransition}
                   src={property.images[activeImageIndex]}
+                  srcSet={imageSrcSet(property.images[activeImageIndex], MAX_WIDTH.hero)}
+                  sizes={IMAGE_SIZES.hero}
                   alt={property.title}
+                  /* The gallery is the reason the visitor opened this page —
+                     it is the one image on the site worth contending for
+                     bandwidth ahead of everything else. */
+                  fetchPriority="high"
+                  decoding="async"
                   className="absolute inset-0 w-full h-full object-cover"
                   draggable={false}
                 />
@@ -288,8 +294,7 @@ export const PropertyDetailsPage: React.FC = () => {
                 </button>
 
                 {/* Image Counter Badge */}
-                <div className="absolute top-4 left-4 px-3 py-1 rounded-full bg-slate-950/80 backdrop-blur-md text-white text-xs font-extrabold z-10 border border-slate-700/60 shadow-lg flex items-center gap-1.5">
-                  <span className="text-amber-400">📷</span>
+                <div className="absolute top-4 left-4 px-3 py-1 rounded-full bg-slate-950/80 backdrop-blur-md text-white text-xs font-extrabold z-10 border border-slate-700/60 shadow-lg flex items-center">
                   <span>{activeImageIndex + 1} / {property.images.length}</span>
                 </div>
               </>
@@ -308,7 +313,17 @@ export const PropertyDetailsPage: React.FC = () => {
                   activeImageIndex === idx ? 'border-emerald-500 scale-102 shadow-lg' : 'border-transparent opacity-70 hover:opacity-100'
                 }`}
               >
-                <img src={img} alt="Thumbnail" className="w-full h-full object-cover" />
+                {/* A tile is ~120px at its largest. Left alone it pulled the
+                    same full-size file as the main image, once per tile. */}
+                <img
+                  src={img}
+                  srcSet={imageSrcSet(img, MAX_WIDTH.thumb)}
+                  sizes="160px"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  className="w-full h-full object-cover"
+                />
               </button>
             ))}
           </div>
@@ -474,7 +489,13 @@ export const PropertyDetailsPage: React.FC = () => {
                     <div className="flex items-center gap-2.5 min-w-0">
                       <img
                         src={property.caretaker.avatar}
+                        srcSet={imageSrcSet(property.caretaker.avatar, MAX_WIDTH.thumb)}
+                        sizes={IMAGE_SIZES.avatar}
                         alt={property.caretaker.name}
+                        loading="lazy"
+                        decoding="async"
+                        width={36}
+                        height={36}
                         className="w-9 h-9 rounded-full object-cover border-2 border-emerald-500 shrink-0"
                       />
                       <div className="min-w-0">
@@ -566,7 +587,13 @@ export const PropertyDetailsPage: React.FC = () => {
                     <div className="flex items-center gap-2.5 min-w-0">
                       <img
                         src={property.landlord.avatar}
+                        srcSet={imageSrcSet(property.landlord.avatar, MAX_WIDTH.thumb)}
+                        sizes={IMAGE_SIZES.avatar}
                         alt={property.landlord.name}
+                        loading="lazy"
+                        decoding="async"
+                        width={36}
+                        height={36}
                         className="w-9 h-9 rounded-full object-cover border-2 border-amber-500 shrink-0"
                       />
                       <div className="min-w-0">
@@ -682,7 +709,11 @@ export const PropertyDetailsPage: React.FC = () => {
                   <div className="relative aspect-[4/3] rounded-2xl overflow-hidden border-2 border-amber-500/40 shadow-lg group">
                     <img
                       src={property.buildingExteriorImage || property.images[0]}
+                      srcSet={imageSrcSet(property.buildingExteriorImage || property.images[0], MAX_WIDTH.card)}
+                      sizes={IMAGE_SIZES.card}
                       alt={property.buildingName || 'Building Exterior'}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent flex items-end p-3">
@@ -803,8 +834,10 @@ export const PropertyDetailsPage: React.FC = () => {
                 : 'Similar Houses in Other Areas'}
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {similarProperties.map((p) => (
-                <PropertyCard key={p.id} property={p} />
+              {/* Foot of a long page — never above the fold, so the offset
+                  keeps all of these lazy. */}
+              {similarProperties.map((p, i) => (
+                <PropertyCard key={p.id} property={p} index={i + 3} />
               ))}
             </div>
           </div>
@@ -821,7 +854,6 @@ export const PropertyDetailsPage: React.FC = () => {
               {/* Top Controls */}
               <div className="flex items-center justify-between text-white z-10">
                 <div className="text-sm font-bold flex items-center gap-2">
-                  <span className="text-emerald-400">📷</span>
                   <span>{property.title}</span>
                   <span className="text-xs text-slate-400">
                     ({activeImageIndex + 1} of {property.images.length})
@@ -895,7 +927,17 @@ export const PropertyDetailsPage: React.FC = () => {
                         : 'border-transparent opacity-50 hover:opacity-100'
                     }`}
                   >
-                    <img src={img} alt="Thumbnail" className="w-full h-full object-cover" />
+                    {/* Rendered at 64×48. Without a srcSet each tile pulled the
+                        same full-size file the main image does. */}
+                    <img
+                      src={img}
+                      srcSet={imageSrcSet(img, MAX_WIDTH.thumb)}
+                      sizes="160px"
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      className="w-full h-full object-cover"
+                    />
                   </button>
                 ))}
               </div>

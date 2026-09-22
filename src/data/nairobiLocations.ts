@@ -19,8 +19,18 @@ const KIA = 'Kiambu';
 const KAJ = 'Kajiado';
 const MCK = 'Machakos';
 
-const U = (photo: string) =>
-  `https://images.unsplash.com/${photo}?auto=format&fit=crop&w=800&q=80`;
+/**
+ * The area photo, served from this origin.
+ *
+ * These were Unsplash URLs until the photos were pulled local — see
+ * scripts/localiseImages.ts. The argument is still the Unsplash id because it
+ * is what names the downloaded files, and because it is the only handle back
+ * to the original if a crop ever needs redoing.
+ *
+ * 1024 is the widest encoded; src/utils/images.ts derives the narrower
+ * candidates from this path, so a card on a phone never fetches this file.
+ */
+const U = (photo: string) => `/listings/${photo.replace(/^photo-/, '')}-1024.webp`;
 
 const SEEDS: Seed[] = [
   // ── Westlands & Parklands ────────────────────────────────────────────────

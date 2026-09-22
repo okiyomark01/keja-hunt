@@ -1,11 +1,53 @@
-import React, { useState, useEffect } from 'react';
-import { Smartphone, Share, SquarePlus, ArrowDownToLine, X } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Smartphone, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
-const DISMISSED_KEY = 'keja-hunt:app-promo-dismissed';
+/*
+ * Versioned, so the dismissals of the old download pitch do not silence this
+ * one. Anyone who pressed X on the App Store / Play Store card this replaces
+ * would otherwise never see the install offer at all.
+ */
+const DISMISSED_KEY = 'keja-hunt:app-promo-dismissed-v2';
 
 /** How far down the page the reader has to be before the pitch is welcome. */
 const SCROLL_TRIGGER = 0.4;
+
+/**
+ * Shown by then regardless, for the reader who never scrolls that far.
+ *
+ * Short, because the alternative was worse: at eight seconds the first showing
+ * arrived after most people had already formed an opinion of the page, and
+ * with only six seconds on screen it was easy to open the site, look for it,
+ * and conclude it was broken. Two seconds is past the first paint and the
+ * layout settling, and still inside the stretch where somebody is looking at
+ * the screen rather than at a listing.
+ */
+const SHOW_AFTER_MS = 2_000;
+
+/**
+ * Forces the toast for testing: append ?showinstall to the URL.
+ *
+ * It skips the phone check and the delay, so the thing can be seen on a
+ * desktop too. It does not skip a dismissal, and it cannot conjure an install
+ * event — a badge that installs still needs a secure origin and Chrome.
+ */
+const isForced = () =>
+  typeof location !== 'undefined' && location.search.includes('showinstall');
+
+/**
+ * Long enough to read the line, recognise the badges and reach one; short
+ * enough to read as a flash rather than as furniture. Retracting is not the
+ * same as being dismissed — see below.
+ */
+const AUTO_HIDE_MS = 6_000;
+
+/**
+ * The gap between one showing and the next.
+ *
+ * Measured from when the toast retracts, not from when it appeared, so the
+ * quiet stretch is the same length however long somebody spent looking at it.
+ */
+const REPEAT_EVERY_MS = 3 * 60_000;
 
 /**
  * The event Chrome fires when a site meets the install criteria. It is not in
@@ -38,46 +80,70 @@ const isInstalled = () =>
   (navigator as Navigator & { standalone?: boolean }).standalone === true;
 
 /**
- * iOS has no install API at all: Add to Home Screen is a menu item the page
- * cannot reach, so the only thing to offer there is the instruction. Every
- * browser on iOS is WebKit underneath and behaves the same way, which is why
- * this tests the platform and not the browser.
+ * A phone, which is the only place this pitch makes sense.
+ *
+ * Chrome offers desktop install too, and the event fires there — but a home
+ * screen icon is a phone idea, and the point being made is about a phone.
+ *
+ * A narrow viewport is half the test and touch is the other half; neither
+ * alone does, since a touchscreen laptop has the second and a half-width
+ * desktop window has the first. Touch is asked two ways because the media
+ * query is the correct one and maxTouchPoints is the one that answers
+ * everywhere — a device that fails both is not a phone, and a desktop passes
+ * neither.
  */
-const isIOS = () =>
-  /iphone|ipad|ipod/i.test(navigator.userAgent) ||
-  // iPadOS 13+ reports itself as a Mac; the touch points give it away.
-  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isPhone = () =>
+  window.matchMedia('(max-width: 820px)').matches &&
+  (window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
 
 /**
- * The install pitch, as a toast rather than a block on the page.
+ * The install pitch: a line and the two store badges, low in the corner.
  *
- * It waits until someone has read 40% of the page, slides up, and stays gone
- * once dismissed.
+ * It first appears once someone is 40% down the page or has been on it eight
+ * seconds, whichever comes first, retracts six seconds later, and comes back
+ * every three minutes after that. The X ends it for good, on this visit and
+ * every later one; so does installing.
  *
- * What it offers depends on what the browser allows. Chrome hands the page a
- * beforeinstallprompt event and the button opens the real install dialog; iOS
- * hands it nothing, so the toast shows where the menu item lives instead. A
- * browser that offers neither — a desktop Firefox, or Chrome on an insecure
- * origin, which is what a phone testing against a LAN IP over http is — gets
- * no toast, because there would be nothing for it to do.
+ * It shows on any phone that has not already installed the app. Whether it can
+ * do anything is a separate question from whether it appears: Chrome hands the
+ * page an install event on a secure origin and the Play badge then opens the
+ * real dialog, while iOS gives a page nothing — Add to Home Screen lives in a
+ * Safari menu no script can reach. Gating the toast on that event is what kept
+ * it off the screen entirely, since it fires on neither an iPhone nor an
+ * http:// LAN address.
  */
 export const AppPromoToast: React.FC = () => {
   const [visible, setVisible] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
-  const [showIOSHint, setShowIOSHint] = useState(false);
+  // A finger on the card, or a keyboard focus inside it, means someone is
+  // reading it or reaching for the button; the countdown holds until they
+  // leave.
+  const [held, setHeld] = useState(false);
+  /*
+   * Ends the cycle: the X, or an install that went through. Kept in state
+   * rather than read back from storage each time so that an install — which
+   * writes nothing — stops the repeats just as firmly as a dismissal does.
+   */
+  const [stopped, setStopped] = useState(false);
+  /** Whether the first showing has happened; the repeat waits for it. */
+  const shownOnce = useRef(false);
 
   useEffect(() => {
-    if (wasDismissed() || isInstalled()) return;
-
-    if (isIOS()) setShowIOSHint(true);
+    const forced = isForced();
+    if (!forced && (wasDismissed() || isInstalled() || !isPhone())) return;
+    if (forced) setVisible(true);
 
     /*
      * Chrome fires this the moment the site qualifies, which is usually before
-     * anyone has scrolled. Holding onto the event is what lets the button open
+     * anyone has scrolled. Holding onto the event is what lets the badge open
      * the dialog later — calling preventDefault is what stops Chrome showing
      * its own mini-infobar in the meantime, and it is also what obliges us to
-     * provide a button, since suppressing it without one leaves no way in.
+     * provide a way in, since suppressing it without one leaves none.
+     *
+     * Its absence is not a reason to stay hidden. It does not fire on an
+     * insecure origin, which is exactly what a phone pointed at a LAN IP over
+     * http is, and it never fires on iOS at all — so waiting for it meant the
+     * toast appeared on almost nothing.
      */
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
@@ -85,45 +151,83 @@ export const AppPromoToast: React.FC = () => {
     };
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
 
-    // Installing from our button or from the browser's own menu both land
-    // here; either way the pitch is spent.
-    const onInstalled = () => setVisible(false);
+    // Installing from the badge or from the browser's own menu both land here;
+    // either way the pitch is spent and the cycle ends.
+    const onInstalled = () => { setVisible(false); setStopped(true); };
     window.addEventListener('appinstalled', onInstalled);
 
+    /*
+     * Both triggers below open the cycle, and only the cycle continues it —
+     * hence shownOnce on each. Without it the scroll handler would haul the
+     * toast back up every time somebody scrolled during the quiet three
+     * minutes, and the fallback would show it a second time eight seconds
+     * after a scroll had already done so.
+     */
     const handleScroll = () => {
+      if (shownOnce.current) return;
       const scrollable = document.documentElement.scrollHeight - window.innerHeight;
       // A page too short to scroll would divide by zero and never qualify, so
       // it shows the toast outright.
       const progress = scrollable > 0 ? window.scrollY / scrollable : 1;
-      if (progress >= SCROLL_TRIGGER) {
-        setScrolled(true);
-        window.removeEventListener('scroll', handleScroll);
-      }
+      if (progress >= SCROLL_TRIGGER) setVisible(true);
     };
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     handleScroll();
+
+    /*
+     * The fallback, for the reader who never scrolls that far — a short page, a
+     * phone held still, a listing opened straight from a link.
+     */
+    const fallback = window.setTimeout(() => {
+      if (!shownOnce.current) setVisible(true);
+    }, SHOW_AFTER_MS);
+
     return () => {
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
       window.removeEventListener('appinstalled', onInstalled);
       window.removeEventListener('scroll', handleScroll);
+      window.clearTimeout(fallback);
     };
   }, []);
 
   /*
-   * Shown once the reader is far enough down AND there is something to offer.
+   * The cycle: a few seconds on screen, a few minutes off, repeat.
    *
-   * No auto-hide, unlike the download pitch this replaces. That one was a
-   * message to read, and retracting it cost nothing; this one is a button to
-   * press, and a button that leaves while you are reaching for it is worse
-   * than one that waits to be dismissed.
+   * One effect runs both halves, because they are the same alternation seen
+   * from either side — whichever state it is in, it schedules the other. The
+   * first appearance is not scheduled here; it belongs to the scroll and
+   * fallback triggers above, and shownOnce is what keeps this from
+   * short-circuiting them by firing a repeat before there has been anything to
+   * repeat.
+   *
+   * Retracting is not dismissal. Nothing is written to storage, which is what
+   * lets it come back; only the X stops the cycle for good. The countdown
+   * holds while someone is touching the card or has focus inside it, because a
+   * badge that leaves while you are reaching for it is worse than one that
+   * overstays.
    */
   useEffect(() => {
-    if (scrolled && (installEvent || showIOSHint)) setVisible(true);
-  }, [scrolled, installEvent, showIOSHint]);
+    if (stopped) return;
+
+    if (visible) {
+      if (held) return;
+      const timer = window.setTimeout(() => setVisible(false), AUTO_HIDE_MS);
+      return () => window.clearTimeout(timer);
+    }
+
+    if (!shownOnce.current) return;
+    const timer = window.setTimeout(() => setVisible(true), REPEAT_EVERY_MS);
+    return () => window.clearTimeout(timer);
+  }, [visible, held, stopped]);
+
+  useEffect(() => {
+    if (visible) shownOnce.current = true;
+  }, [visible]);
 
   const dismiss = () => {
     setVisible(false);
+    setStopped(true);
     try {
       window.localStorage.setItem(DISMISSED_KEY, '1');
     } catch {
@@ -143,7 +247,7 @@ export const AppPromoToast: React.FC = () => {
      */
     setInstallEvent(null);
     if (outcome === 'dismissed') dismiss();
-    else setVisible(false);
+    else { setVisible(false); setStopped(true); }
   };
 
   return (
@@ -156,54 +260,95 @@ export const AppPromoToast: React.FC = () => {
           transition={{ duration: 0.3, ease: 'easeOut' }}
           role="complementary"
           aria-label="Install the keja-hunt app"
-          /* Same gutters and tab-bar clearance as ToastContainer, but anchored
-             left on desktop so a real toast never lands on top of it, and a
-             rung below them at z-40 on phones where both share the corner. */
-          className="fixed z-40 left-4 right-4 sm:right-auto sm:left-6 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] sm:bottom-6 sm:w-full sm:max-w-sm"
-        >
-          <div className="rounded-2xl bg-gradient-to-r from-emerald-900 via-emerald-800 to-slate-900 text-white p-3 sm:p-4 shadow-2xl border border-emerald-500/20 flex items-start gap-3">
-            <Smartphone className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-            <div className="flex-1 min-w-0">
-              <h4 className="text-xs sm:text-sm font-extrabold leading-tight">
-                House Hunting in Your Pocket
-              </h4>
-              <p className="text-[10px] sm:text-xs text-emerald-100/80 mt-1 leading-snug">
-                {installEvent
-                  ? 'Add keja-hunt to your home screen — full screen, no address bar, and it opens like any other app.'
-                  : 'Add keja-hunt to your home screen and it opens full screen, with no address bar.'}
-              </p>
+          onPointerDown={() => setHeld(true)}
+          onPointerUp={() => setHeld(false)}
+          onFocusCapture={() => setHeld(true)}
+          onBlurCapture={() => setHeld(false)}
+          /* Same left gutter and tab-bar clearance as ToastContainer, and a
+             rung below it at z-40 where both share the corner. Phones only, so
+             there is no desktop placement to arrange.
 
+             Half the viewport, not the full width it used to span. Stretching
+             a strip across the whole screen made an optional suggestion read
+             as a system message — it covered the listing behind it edge to
+             edge and looked like something that had to be dealt with before
+             anything else could happen. Half leaves the page visibly running
+             underneath, which is the honest weight for this. */
+          className="fixed z-40 left-3 w-1/2 bottom-[calc(4.5rem+env(safe-area-inset-bottom))]"
+        >
+          {/*
+            * A line and two badges. Small on purpose — this interrupts someone
+            * mid-page to mention something optional, so it earns a strip above
+            * the tab bar and not a card in the middle of the screen.
+            *
+            * Two rows rather than one because the badges have a fixed shape
+            * and will not shorten: side by side they are most of a phone's
+            * width on their own, so the sentence gets a line of its own.
+            */}
+          <div className="rounded-xl bg-gradient-to-r from-emerald-900 via-emerald-800 to-slate-900 text-white pl-2.5 pr-1.5 py-2 shadow-xl border border-emerald-500/20">
+            <div className="flex items-center gap-2">
+              <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
+              {/* "Install on your phone" was the line while this was full
+                  width; at half it truncates to "Install on yo…", which says
+                  less than the shorter sentence does. */}
+              <p className="flex-1 min-w-0 text-[11px] font-bold leading-tight truncate">
+                Install app
+              </p>
+              <button
+                onClick={dismiss}
+                aria-label="Dismiss install notice"
+                className="p-1 -m-1 text-emerald-200/70 active:text-white transition-colors rounded-lg shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/*
+              * The store badges, as the official artwork.
+              *
+              * On Android the Play badge is the button: Chrome hands the page
+              * the install event and pressing it opens the real dialog. The
+              * App Store badge cannot be — iOS gives a page no install API,
+              * and Add to Home Screen sits in a Safari menu no script can
+              * reach — so it is shown as a mark, not offered as a control.
+              *
+              * Neither points at a store listing, because there is none. The
+              * app being installed is this one, from the browser.
+              */}
+            {/* No left indent and a shorter badge than the full-width strip
+                carried. The badges are fixed-ratio artwork roughly 3:1, so at
+                h-7 plus a 24px indent the pair needed ~216px — more than the
+                ~179px this box now has inside its padding on a 390px phone.
+
+                `max-w-[calc(50%-0.25rem)]` is the guarantee rather than the
+                height: it caps each badge at half the row whatever the
+                viewport, so the pair always fits even on a 320px screen, and
+                `h-auto` lets the height follow so the artwork never distorts. */}
+            <div className="flex items-center gap-2 mt-1.5">
+              <img
+                src="/badge-app-store.svg"
+                alt="Download on the App Store"
+                className="h-6 w-auto max-w-[calc(50%-0.25rem)] object-contain rounded-md"
+              />
               {installEvent ? (
-                <div className="pt-2">
-                  <button
-                    onClick={install}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold transition-colors flex items-center gap-1.5 shadow-lg"
-                  >
-                    <ArrowDownToLine className="w-3.5 h-3.5" />
-                    <span>Install app</span>
-                  </button>
-                </div>
+                <button
+                  onClick={install}
+                  className="rounded-md active:opacity-80 transition-opacity max-w-[calc(50%-0.25rem)]"
+                >
+                  <img
+                    src="/badge-google-play.png"
+                    alt="Get it on Google Play — install this app"
+                    className="h-6 w-auto max-w-full object-contain"
+                  />
+                </button>
               ) : (
-                /* iOS: the instruction is the whole feature. The two icons are
-                   the ones on the buttons being described, so the sentence can
-                   be followed without reading it twice. */
-                <p className="pt-2 text-[10px] sm:text-xs text-emerald-100/90 leading-snug flex items-center gap-1 flex-wrap">
-                  <span>Tap</span>
-                  <Share className="w-3.5 h-3.5 inline text-emerald-300" aria-label="Share" />
-                  <span className="font-bold">Share</span>
-                  <span>then</span>
-                  <SquarePlus className="w-3.5 h-3.5 inline text-emerald-300" aria-hidden="true" />
-                  <span className="font-bold">Add to Home Screen</span>
-                </p>
+                <img
+                  src="/badge-google-play.png"
+                  alt="Get it on Google Play"
+                  className="h-6 w-auto max-w-[calc(50%-0.25rem)] object-contain"
+                />
               )}
             </div>
-            <button
-              onClick={dismiss}
-              aria-label="Dismiss install notice"
-              className="p-1 text-emerald-200/70 hover:text-white transition-colors rounded-lg shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
           </div>
         </motion.div>
       )}

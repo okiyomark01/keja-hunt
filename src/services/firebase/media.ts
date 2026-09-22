@@ -9,8 +9,10 @@
  */
 import {
   ref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject,
+  getStorage, connectStorageEmulator, type FirebaseStorage,
 } from 'firebase/storage';
-import { getStorageOrThrow } from './app';
+import { getAppOrThrow, useEmulator } from './app';
+import { transcodeToWebp, MAX_EDGE } from '../../utils/transcodeImage';
 import {
   MAX_AVATAR_BYTES, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES,
   UNIT_MAX_IMAGES, UNIT_MAX_VIDEO_SECONDS,
@@ -19,15 +21,62 @@ import {
 /** Thrown for limits the user can act on, so callers can show the message as-is. */
 export class MediaError extends Error {}
 
-const assertImage = (file: File, maxBytes: number, label: string) => {
+/**
+ * Cloud Storage, initialised the first time something actually uploads.
+ *
+ * This used to live in app.ts alongside auth and Firestore, which meant the
+ * Storage SDK was pulled into the chunk every visitor downloads before the
+ * first paint — to serve a feature only signed-in landlords and caretakers
+ * ever reach. Initialising it here keeps it inside this module's chunk, which
+ * is only ever loaded behind an upload screen. `getStorage` is idempotent per
+ * app, but the emulator connection is not, hence the memo.
+ */
+let storageInstance: FirebaseStorage | null = null;
+
+const storage = (): FirebaseStorage => {
+  if (storageInstance) return storageInstance;
+  storageInstance = getStorage(getAppOrThrow());
+  if (useEmulator) connectStorageEmulator(storageInstance, '127.0.0.1', 9199);
+  return storageInstance;
+};
+
+const assertImageType = (file: File, label: string) => {
   if (!file.type.startsWith('image/')) {
     throw new MediaError(`${label} must be an image (JPG, PNG or WebP).`);
   }
+};
+
+const assertImageSize = (file: File, maxBytes: number, label: string) => {
   if (file.size > maxBytes) {
     throw new MediaError(
       `${label} is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is ${maxBytes / 1024 / 1024} MB.`
     );
   }
+};
+
+/**
+ * Type-check, re-encode to WebP, then size-check — in that order.
+ *
+ * The order is the point. The size limit used to be applied to whatever the
+ * file picker handed over, which meant a perfectly ordinary 6 MB photo from a
+ * modern phone camera was rejected outright, even though it compresses to
+ * around 200 KB. Checking the size *after* transcoding means the limit now
+ * describes what actually gets stored and served, so it rejects far less and
+ * still bounds the bucket.
+ *
+ * A file the transcoder declines to touch — an animated GIF, or a decode
+ * failure — arrives here unchanged and faces exactly the limit it used to.
+ */
+const prepareImage = async (
+  file: File,
+  maxBytes: number,
+  label: string,
+  maxEdge: number
+): Promise<File> => {
+  assertImageType(file, label);
+  const { file: prepared } = await transcodeToWebp(file, maxEdge);
+  assertImageSize(prepared, maxBytes, label);
+  return prepared;
 };
 
 /** Collisions would silently overwrite one caretaker's photo with another's. */
@@ -37,16 +86,19 @@ const uniqueName = (file: File) => {
 };
 
 export async function uploadAvatar(uid: string, file: File): Promise<string> {
-  assertImage(file, MAX_AVATAR_BYTES, 'Your profile photo');
-  const target = ref(getStorageOrThrow(), `avatars/${uid}/${uniqueName(file)}`);
-  await uploadBytes(target, file);
+  const prepared = await prepareImage(file, MAX_AVATAR_BYTES, 'Your profile photo', MAX_EDGE.avatar);
+  const target = ref(storage(), `avatars/${uid}/${uniqueName(prepared)}`);
+  // The contentType is set explicitly rather than left to the SDK's guess from
+  // the file name: Storage serves this header back on every read, and a WebP
+  // announced as image/jpeg is a decode failure in some clients.
+  await uploadBytes(target, prepared, { contentType: prepared.type });
   return getDownloadURL(target);
 }
 
 export async function uploadBuildingImage(propertyId: string, file: File): Promise<string> {
-  assertImage(file, MAX_IMAGE_BYTES, 'Building photo');
-  const target = ref(getStorageOrThrow(), `properties/${propertyId}/${uniqueName(file)}`);
-  await uploadBytes(target, file);
+  const prepared = await prepareImage(file, MAX_IMAGE_BYTES, 'Building photo', MAX_EDGE.photo);
+  const target = ref(storage(), `properties/${propertyId}/${uniqueName(prepared)}`);
+  await uploadBytes(target, prepared, { contentType: prepared.type });
   return getDownloadURL(target);
 }
 
@@ -62,9 +114,9 @@ export async function uploadUnitImage(
   if (existingCount >= UNIT_MAX_IMAGES) {
     throw new MediaError(`A unit can have at most ${UNIT_MAX_IMAGES} photos. Remove one first.`);
   }
-  assertImage(file, MAX_IMAGE_BYTES, 'Unit photo');
-  const target = ref(getStorageOrThrow(), `units/${propertyId}/${unitId}/images/${uniqueName(file)}`);
-  await uploadBytes(target, file);
+  const prepared = await prepareImage(file, MAX_IMAGE_BYTES, 'Unit photo', MAX_EDGE.photo);
+  const target = ref(storage(), `units/${propertyId}/${unitId}/images/${uniqueName(prepared)}`);
+  await uploadBytes(target, prepared, { contentType: prepared.type });
   return getDownloadURL(target);
 }
 
@@ -173,7 +225,7 @@ export async function uploadUnitVideo(
     );
   }
 
-  const target = ref(getStorageOrThrow(), `units/${propertyId}/${unitId}/video/${uniqueName(file)}`);
+  const target = ref(storage(), `units/${propertyId}/${unitId}/video/${uniqueName(file)}`);
   const task = uploadBytesResumable(target, file);
 
   await new Promise<void>((resolve, reject) => {
@@ -196,7 +248,7 @@ export async function uploadUnitVideo(
 export async function deleteByUrl(downloadUrl: string): Promise<void> {
   if (!downloadUrl.startsWith('http')) return; // a data:/blob: leftover
   try {
-    await deleteObject(ref(getStorageOrThrow(), downloadUrl));
+    await deleteObject(ref(storage(), downloadUrl));
   } catch (err) {
     const code = (err as { code?: string })?.code;
     if (code !== 'storage/object-not-found') throw err;

@@ -120,7 +120,7 @@ export const FavouritesPage: React.FC = () => {
         <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
           <div>
             <div className="mb-1">
-              <BackBar />
+              <BackBar to="property_list" />
             </div>
             <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
               <Heart className="w-6 h-6 text-rose-500 fill-current" />

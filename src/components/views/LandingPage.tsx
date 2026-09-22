@@ -117,7 +117,7 @@ export const LandingPage: React.FC = () => {
           of it — taking the top of the artwork and pushing the lettering up
           under the nav. Phones get the banner in full, below the bar. */}
       <section
-        className="relative rounded-b-sm sm:rounded-b-md pb-4 sm:pb-6 [@media(max-height:700px)]:pb-4 bg-slate-950 text-white sm:-mt-14"
+        className="relative rounded-b-sm sm:rounded-b-md pb-2 sm:pb-6 [@media(max-height:700px)]:pb-2 bg-slate-950 text-white sm:-mt-14"
       >
         {/* Hero artwork, headline and all.
             The lettering, the swoosh under 'Dream Home' and the pin are drawn
@@ -206,7 +206,7 @@ export const LandingPage: React.FC = () => {
             in vw because the band's height is a ratio of the viewport width,
             not a fixed pixel value. Phones skip the overlap; at that size the
             band is short enough that pulling the card up would cover the type */}
-        <div className="relative z-10 max-w-[90rem] mx-auto px-2 sm:px-6 lg:px-8 w-full mt-3 sm:mt-0 sm:-mt-[8.5vw]">
+        <div className="relative z-10 max-w-[90rem] mx-auto px-2 sm:px-6 lg:px-8 w-full mt-1.5 sm:mt-0 sm:-mt-[8.5vw]">
           <div className="text-center max-w-3xl mx-auto space-y-1.5 sm:space-y-2 [@media(max-height:700px)]:space-y-1.5">
             {/* Subtitle */}
             <p
@@ -228,7 +228,7 @@ export const LandingPage: React.FC = () => {
             // here doing nothing against an effectively opaque fill. Desktop
             // keeps the near-solid card, where it sits on the artwork's own
             // shaded foot and needs the contrast.
-            className="hero-rise mt-3 sm:mt-4 [@media(max-height:700px)]:mt-3 max-w-5xl mx-auto rounded-3xl bg-slate-900/85 sm:bg-slate-900/95 border border-slate-700/80 p-1.5 sm:p-3 shadow-2xl backdrop-blur-xl relative z-30 text-white"
+            className="hero-rise mt-2 sm:mt-4 [@media(max-height:700px)]:mt-2 max-w-5xl mx-auto rounded-3xl bg-slate-900/85 sm:bg-slate-900/95 border border-slate-700/80 p-1.5 sm:p-3 shadow-2xl backdrop-blur-xl relative z-30 text-white"
           >
             {/* Three across at every width: the fields go compact on phones
                 rather than stacking, so the card stays one screenful. */}
@@ -245,6 +245,9 @@ export const LandingPage: React.FC = () => {
                 shortPlaceholder="Any area"
                 compact
                 ariaLabel="Location"
+                searchable
+                allowCustom
+                searchPlaceholder="Type an area…"
                 icon={<MapPin className="w-4 h-4 text-emerald-400 shrink-0" />}
                 options={activeLocations.map((loc) => ({
                   value: loc.name,
@@ -262,6 +265,9 @@ export const LandingPage: React.FC = () => {
                 shortPlaceholder="Any type"
                 compact
                 ariaLabel="Property type"
+                searchable
+                allowCustom
+                searchPlaceholder="Type a house type…"
                 icon={<HomeIcon className="w-4 h-4 text-emerald-400 shrink-0" />}
                 options={[
                   { value: 'All', label: 'All House Types', short: 'Any type' },
@@ -293,9 +299,9 @@ export const LandingPage: React.FC = () => {
             {/* Two single-dimension shortcuts. Each clears the other filters so
                 "browse by location" means every house in that area, and
                 "search by type" means every unit of that type anywhere. */}
-            <div className="mt-2 space-y-1 text-left">
+            <div className="mt-1.5 sm:mt-2 space-y-0.5 sm:space-y-1 text-left">
               <div>
-                <div className="flex items-center justify-between gap-3 mb-1">
+                <div className="flex items-center justify-between gap-3 mb-0.5 sm:mb-1">
                   <p className="text-[11px] font-medium text-slate-400">Browse by location</p>
                   <button
                     type="button"
@@ -318,7 +324,7 @@ export const LandingPage: React.FC = () => {
               </div>
 
               <div>
-                <p className="text-[11px] font-medium text-slate-400 mb-1">Search by type</p>
+                <p className="text-[11px] font-medium text-slate-400 mb-0.5 sm:mb-1">Search by type</p>
                 <ChipScroller
                   ariaLabel="Search by house type"
                   variant="vivid"
@@ -339,19 +345,46 @@ export const LandingPage: React.FC = () => {
           {/* Paid promotion slot — cycles through every live feature run */}
           <HotMarquee />
 
-          {/* Live Statistics */}
-          <div className="mt-3 sm:mt-4 grid grid-cols-3 gap-2 sm:gap-4 max-w-4xl mx-auto pt-3 sm:pt-4 border-t border-slate-800">
+          {/* Live Statistics.
+              The three tiles are the last thing in the hero section, so every
+              pixel they give back is a pixel of the screen the artwork above
+              keeps. They have now been shrunk twice: first the vertical values
+              were halved on a phone, and then the figure itself came down a
+              step and the padding went with it, taking the tile from roughly
+              46px to roughly 36px.
+
+              The label lines came down a step after that, to 9px and 8px on a
+              phone. That is below what this file would otherwise set for text
+              meant to be read, and it is a deliberate call: these two lines are
+              a caption under a figure, scanned rather than read, and the figure
+              is what carries the meaning.
+
+              The weights came down with the sizes, which is most of what makes
+              the block read as lighter. Three lines of `font-black` stacked at
+              10px was a solid slab; a black figure over a bold label over a
+              medium detail gives the tile a top to bottom, which is what the
+              eye follows. `tracking-wide` on the label is the usual correction
+              for small bold type — letterforms need more room from each other
+              as they lose size, not less. */}
+          <div className="mt-1.5 sm:mt-4 grid grid-cols-3 gap-1.5 sm:gap-3 max-w-4xl mx-auto pt-1.5 sm:pt-4 border-t border-slate-800">
             {[
               { number: '50,000+', label: 'Verified Properties', detail: 'In Nairobi & Towns' },
               { number: '12,000+', label: 'Verified Landlords', detail: 'Ownership Checked' },
               { number: '20,000+', label: 'Happy Tenants', detail: 'No Viewing Fees' },
             ].map((stat, idx) => (
-              <div key={idx} className="text-center p-1.5 sm:p-2.5 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-lg text-white">
-                <div className="text-sm sm:text-xl font-black text-emerald-400 leading-tight">
+              <div key={idx} className="text-center px-1.5 py-0.5 sm:p-2 rounded-lg sm:rounded-2xl bg-slate-900/90 border border-slate-800 shadow-lg text-white">
+                {/* leading-none is safe on the figure — numerals have no
+                    descenders, so the glyphs sit inside a line box set to the
+                    font size exactly. The two label lines below get 1.1
+                    instead: at leading-none the "p" of "Properties" and the
+                    "y" of "Happy" hung into the cap-height of the line under
+                    them. The couple of pixels that buys back is worth not
+                    having the two rows touch. */}
+                <div className="text-xs sm:text-lg font-black text-emerald-400 leading-none sm:leading-tight tracking-tight">
                   {stat.number}
                 </div>
-                <div className="text-[10px] sm:text-xs font-black text-white mt-0.5 leading-tight">{stat.label}</div>
-                <div className="text-[9px] sm:text-[11px] font-bold text-slate-300 mt-0.5 leading-tight">{stat.detail}</div>
+                <div className="text-[9px] sm:text-[11px] font-bold text-white leading-[1.15] sm:leading-tight tracking-wide">{stat.label}</div>
+                <div className="text-[8px] sm:text-[10px] font-medium text-slate-400 leading-[1.15] sm:leading-tight">{stat.detail}</div>
               </div>
             ))}
           </div>
@@ -404,8 +437,8 @@ export const LandingPage: React.FC = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {hotFirst(properties).slice(0, 9).map((prop) => (
-              <PropertyCard key={prop.id} property={prop} />
+            {hotFirst(properties).slice(0, 9).map((prop, i) => (
+              <PropertyCard key={prop.id} property={prop} index={i} />
             ))}
           </div>
         )}

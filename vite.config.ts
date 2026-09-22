@@ -38,6 +38,53 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    build: {
+      rollupOptions: {
+        output: {
+          /*
+           * Split the big third-party dependencies out of the app chunk.
+           *
+           * Two reasons. They change far less often than our own code, so a
+           * deploy that touches a component no longer invalidates the ~1MB of
+           * vendor code a returning visitor already has cached. And splitting
+           * them lets the browser parse several files in parallel rather than
+           * blocking on one enormous one.
+           *
+           * Matched on resolved module path rather than by package name. The
+           * name form (`{ react: ['react'] }`) produced a 0-byte chunk here:
+           * it captures only the CJS proxy module Rollup generates, while the
+           * implementation it re-exports stays wherever the bundler first put
+           * it.
+           */
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+
+            // Firestore is needed on first paint (the landing page lists
+            // properties) but Storage is only ever touched by the upload
+            // modals behind a landlord login, so it does not belong in the
+            // chunk a visitor waits on.
+            if (id.includes('@firebase/storage') || id.includes('firebase/storage')) {
+              return 'firebase-storage';
+            }
+            if (id.includes('@firebase/') || id.includes('/firebase/')) return 'firebase';
+
+            if (id.includes('/recharts/') || id.includes('/victory-vendor/') || id.includes('/d3-')) {
+              return 'charts';
+            }
+            if (id.includes('/motion/') || id.includes('/framer-motion/') || id.includes('/motion-dom/')) {
+              return 'motion';
+            }
+            if (id.includes('/react-dom/') || id.includes('/react/') || id.includes('/scheduler/')) {
+              return 'react';
+            }
+            return undefined;
+          },
+        },
+      },
+      // The default is 500kB and every chunk here trips it, which buries real
+      // regressions in noise. 900 still shouts if a vendor chunk balloons.
+      chunkSizeWarningLimit: 900,
+    },
     server: {
       host: '0.0.0.0',
       port: 5173,

@@ -3,17 +3,24 @@ import { Property } from '../../types';
 import { useApp } from '../../context/AppContext';
 import {
   Heart, MapPin, ShieldCheck, ChevronLeft, ChevronRight, Bed, Bath, Flame,
-  Phone, MessageSquare, Lock, Navigation, Camera, Layers, Maximize2, Car,
+  Phone, MessageSquare, Lock, Navigation, Layers, Maximize2, Car,
   Droplets, Wifi, Dumbbell, Trees, Shield, Zap, Sparkles, type LucideIcon
 } from 'lucide-react';
 import { isHotActive } from '../../utils/hotListing';
 import { useSwipe } from '../../utils/useSwipe';
 import { slideVariants, slideTransition } from '../../utils/carouselMotion';
+import { imageSrcSet, IMAGE_SIZES, MAX_WIDTH } from '../../utils/images';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface PropertyCardProps {
   property: Property;
   compact?: boolean;
+  /**
+   * Position in the grid. Only the first few cards are above the fold, and
+   * those load eagerly — everything below waits until the visitor scrolls
+   * near it, so a 30-listing page no longer opens 30 connections at once.
+   */
+  index?: number;
 }
 
 /** 1 → 1st, 2 → 2nd, 3 → 3rd, 11 → 11th. */
@@ -47,7 +54,7 @@ const AMENITY_ICONS: { match: RegExp; Icon: LucideIcon }[] = [
 const amenityIcon = (label: string): LucideIcon =>
   AMENITY_ICONS.find(({ match }) => match.test(label))?.Icon ?? Sparkles;
 
-export const PropertyCard: React.FC<PropertyCardProps> = ({ property, compact = false }) => {
+export const PropertyCard: React.FC<PropertyCardProps> = ({ property, compact = false, index = 0 }) => {
   const { isSaved, toggleSaveProperty, navigateToProperty, setActivePage, isLoggedIn, addToast, startOrOpenChat } = useApp();
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
@@ -56,16 +63,30 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property, compact = 
 
   const [direction, setDirection] = useState(1);
 
+  /**
+   * Whether this card's gallery has ever been moved.
+   *
+   * The slide animation needs AnimatePresence and a motion.img, and those cost
+   * a motion instance per card — sixty of them on a full listings page, all
+   * mounted to animate a transition most visitors never trigger. Until the
+   * first swipe or arrow press there is nothing to animate, so the first
+   * image renders as a plain <img> and the animated gallery is swapped in on
+   * demand. The markup and classes are identical, so the swap is invisible.
+   */
+  const [galleryLive, setGalleryLive] = useState(false);
+
   // The gallery stops at both ends rather than looping, so reaching the last
   // image is unambiguous — you have to go back the way you came.
   const atFirst = currentImageIndex === 0;
   const atLast = currentImageIndex === imageCount - 1;
 
   const showNext = () => {
+    setGalleryLive(true);
     setDirection(1);
     setCurrentImageIndex(prev => Math.min(prev + 1, imageCount - 1));
   };
   const showPrev = () => {
+    setGalleryLive(true);
     setDirection(-1);
     setCurrentImageIndex(prev => Math.max(prev - 1, 0));
   };
@@ -125,10 +146,18 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property, compact = 
   return (
     // @container: the card sits in a 1-, 2- or 3-across grid, so its internals
     // key off the card's own width rather than the viewport's.
-    <motion.div
-      whileHover={{ y: -6 }}
-      transition={{ duration: 0.25, ease: 'easeOut' }}
-      className="@container group rounded-xl overflow-hidden border border-slate-200/70 dark:border-slate-800 shadow-lg hover:shadow-2xl hover:border-emerald-500/40 transition-all flex flex-col h-full bg-white dark:bg-slate-900 cursor-pointer"
+    // The lift used to be `whileHover` on a motion.div. That mounted a motion
+    // instance per card — sixty of them on a full listings page — to drive an
+    // effect a phone cannot even trigger, since there is no hover on touch.
+    // The CSS transform below is identical on a desktop and free on a phone.
+    //
+    // `content-visibility` lets the browser skip layout and paint for cards
+    // that are off screen, which is most of them on a one-column phone layout.
+    // `contain-intrinsic-size` supplies the height it would have had, so the
+    // scrollbar does not lurch as cards are skipped and rendered.
+    <div
+      style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 520px' }}
+      className="@container group rounded-xl overflow-hidden border border-slate-200/70 dark:border-slate-800 shadow-lg hover:shadow-2xl hover:border-emerald-500/40 motion-safe:hover:-translate-y-1.5 transition-all duration-250 flex flex-col h-full bg-white dark:bg-slate-900 cursor-pointer"
       onClick={() => {
         // Browsers still fire a click after a touch drag; ignore it so swiping
         // the gallery does not navigate away.
@@ -142,21 +171,42 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property, compact = 
       {/* Image Container with Carousel */}
       <div className="relative aspect-[3/2] sm:aspect-[4/3] w-full overflow-hidden bg-slate-100 dark:bg-slate-800 touch-pan-y" {...swipeHandlers}>
         <div className="absolute inset-0 transition-transform duration-500 group-hover:scale-105">
-          <AnimatePresence initial={false} custom={direction}>
-            <motion.img
-              key={currentImageIndex}
-              custom={direction}
-              variants={slideVariants}
-              initial="enter"
-              animate="center"
-              exit="exit"
-              transition={slideTransition}
+          {galleryLive ? (
+            <AnimatePresence initial={false} custom={direction}>
+              <motion.img
+                key={currentImageIndex}
+                custom={direction}
+                variants={slideVariants}
+                initial="enter"
+                animate="center"
+                exit="exit"
+                transition={slideTransition}
+                src={property.images[currentImageIndex]}
+                srcSet={imageSrcSet(property.images[currentImageIndex], MAX_WIDTH.card)}
+                sizes={IMAGE_SIZES.card}
+                alt={property.title}
+                decoding="async"
+                className="absolute inset-0 w-full h-full object-cover"
+                draggable={false}
+              />
+            </AnimatePresence>
+          ) : (
+            <img
               src={property.images[currentImageIndex]}
+              srcSet={imageSrcSet(property.images[currentImageIndex], MAX_WIDTH.card)}
+              sizes={IMAGE_SIZES.card}
               alt={property.title}
+              /* The first row is above the fold on every breakpoint and is what
+                 the visitor is waiting on; the rest of the grid can wait for a
+                 scroll. Only index 0 gets `high` priority — promoting more
+                 would just put them back in contention with each other. */
+              loading={index < 3 ? 'eager' : 'lazy'}
+              fetchPriority={index === 0 ? 'high' : 'auto'}
+              decoding="async"
               className="absolute inset-0 w-full h-full object-cover"
               draggable={false}
             />
-          </AnimatePresence>
+          )}
         </div>
 
         {/* Keeps the price tag and photo counter legible over bright rooms */}
@@ -166,13 +216,13 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property, compact = 
         <div className="absolute top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 flex items-start justify-between gap-2 z-10 pointer-events-none">
           <div className="flex items-center gap-2 flex-wrap">
             {property.verified && (
-              <span className="px-2 py-1 sm:px-3 sm:py-1.5 rounded-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-emerald-700 dark:text-emerald-400 text-[9px] sm:text-[11px] font-extrabold tracking-wide flex items-center gap-1 sm:gap-1.5 shadow-md">
+              <span className="px-2 py-1 sm:px-3 sm:py-1.5 rounded-full bg-white dark:bg-slate-900 sm:bg-white/95 sm:dark:bg-slate-900/95 sm:backdrop-blur-md text-emerald-700 dark:text-emerald-400 text-[9px] sm:text-[11px] font-extrabold tracking-wide flex items-center gap-1 sm:gap-1.5 shadow-md">
                 <ShieldCheck className="w-3 h-3 sm:w-4 sm:h-4 text-emerald-600 dark:text-emerald-400" />
                 <span>VERIFIED</span>
               </span>
             )}
             {isHotActive(property) && (
-              <span className="px-2 py-1 sm:px-3 sm:py-1.5 rounded-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-rose-600 dark:text-rose-400 text-[9px] sm:text-[11px] font-extrabold tracking-wide flex items-center gap-1 sm:gap-1.5 shadow-md">
+              <span className="px-2 py-1 sm:px-3 sm:py-1.5 rounded-full bg-white dark:bg-slate-900 sm:bg-white/95 sm:dark:bg-slate-900/95 sm:backdrop-blur-md text-rose-600 dark:text-rose-400 text-[9px] sm:text-[11px] font-extrabold tracking-wide flex items-center gap-1 sm:gap-1.5 shadow-md">
                 <Flame className="w-3 h-3 sm:w-4 sm:h-4 text-rose-500" />
                 <span>HOT</span>
               </span>
@@ -203,7 +253,7 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property, compact = 
               onClick={prevImage}
               disabled={atFirst}
               aria-label="Previous image"
-              className={`p-1.5 sm:p-2 rounded-full bg-white/90 text-slate-900 shadow-md transition-all pointer-events-auto backdrop-blur-sm ${
+              className={`p-1.5 sm:p-2 rounded-full bg-white text-slate-900 shadow-md transition-all pointer-events-auto sm:bg-white/90 sm:backdrop-blur-sm ${
                 atFirst ? 'opacity-0 pointer-events-none' : 'hover:bg-white'
               }`}
             >
@@ -213,7 +263,7 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property, compact = 
               onClick={nextImage}
               disabled={atLast}
               aria-label="Next image"
-              className={`p-1.5 sm:p-2 rounded-full bg-white/90 text-slate-900 shadow-md transition-all pointer-events-auto backdrop-blur-sm ${
+              className={`p-1.5 sm:p-2 rounded-full bg-white text-slate-900 shadow-md transition-all pointer-events-auto sm:bg-white/90 sm:backdrop-blur-sm ${
                 atLast ? 'opacity-0 pointer-events-none' : 'hover:bg-white'
               }`}
             >
@@ -223,7 +273,7 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property, compact = 
         )}
 
         {/* Price */}
-        <div className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-10 px-2.5 py-1 rounded-lg bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-slate-900 dark:text-white shadow-lg">
+        <div className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-10 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 sm:bg-white/95 sm:dark:bg-slate-900/95 sm:backdrop-blur-md text-slate-900 dark:text-white shadow-lg">
           <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">KSh </span>
           <span className="text-sm sm:text-base font-extrabold tracking-tight">{property.priceKsh.toLocaleString()}</span>
           <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400"> / month</span>
@@ -231,8 +281,7 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property, compact = 
 
         {/* Photo Counter */}
         {imageCount > 1 && (
-          <div className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 z-10 px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl bg-slate-900/70 backdrop-blur-md text-white text-[10px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 shadow-lg pointer-events-none">
-            <Camera className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+          <div className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 z-10 px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl bg-slate-900/90 sm:bg-slate-900/70 sm:backdrop-blur-md text-white text-[10px] sm:text-xs font-semibold flex items-center shadow-lg pointer-events-none">
             <span>{currentImageIndex + 1} / {imageCount}</span>
           </div>
         )}
@@ -313,7 +362,13 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property, compact = 
           <div className="flex items-center gap-3 min-w-0">
             <img
               src={property.caretaker.avatar}
+              srcSet={imageSrcSet(property.caretaker.avatar, MAX_WIDTH.thumb)}
+              sizes={IMAGE_SIZES.avatar}
               alt={property.caretaker.name}
+              loading="lazy"
+              decoding="async"
+              width={36}
+              height={36}
               className="w-9 h-9 rounded-full object-cover shrink-0 border border-slate-200 dark:border-slate-700"
             />
             <div className="min-w-0">
@@ -401,6 +456,6 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ property, compact = 
           </button>
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 };

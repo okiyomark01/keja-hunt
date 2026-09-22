@@ -591,7 +591,7 @@ export const UnitUploadModal: React.FC<UnitUploadModalProps> = ({
                       ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
                       : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                   }`}>
-                    <span>📷 {unitImages.length} / 12 Photos Max</span>
+                    <span>{unitImages.length} / 12 Photos Max</span>
                   </span>
                 </div>
               </div>

@@ -72,6 +72,16 @@ const initialFilterState: FilterState = {
   sortBy: 'recommended'
 };
 
+/**
+ * Why the sign-in wall went up.
+ *
+ * The wall is the same component either way; only its wording changes. Three
+ * intents rather than a free-text string so a new caller has to pick one that
+ * already has copy written for it, instead of inventing a sentence at the call
+ * site.
+ */
+export type AuthIntent = 'save' | 'message' | 'review';
+
 interface AppContextType {
   activePage: ViewPage;
   setActivePage: (page: ViewPage) => void;
@@ -105,6 +115,17 @@ interface AppContextType {
   logout: () => void;
   isAuthModalOpen: boolean;
   setIsAuthModalOpen: (open: boolean) => void;
+  /** What the visitor was trying to do when the sign-in wall appeared. */
+  authIntent: AuthIntent;
+  /**
+   * Raise the sign-in wall, naming the thing that needs an account.
+   *
+   * Prefer this over `setIsAuthModalOpen(true)`: the modal's wording is chosen
+   * from the intent, and the default wording is about the wishlist. Opening it
+   * without one told somebody trying to message a caretaker that they needed
+   * an account "to add units to your wishlist".
+   */
+  openAuthModal: (intent: AuthIntent) => void;
   pendingSavePropertyId: string | null;
   setPendingSavePropertyId: (id: string | null) => void;
   filterState: FilterState;
@@ -112,6 +133,17 @@ interface AppContextType {
   resetFilters: () => void;
   /** Drop every narrowing filter but stay in the chosen area. */
   showAllInLocation: () => void;
+  /**
+   * Bumped whenever something asks to *search* rather than merely browse — the
+   * header menu's "Search Properties" row, for one.
+   *
+   * A counter rather than a boolean because the request has to survive being
+   * made twice in a row: tapping Search, scrolling away, then tapping Search
+   * again is the same value under a boolean and so would not re-fire. The
+   * listings page watches this and opens and focuses its filter card.
+   */
+  searchIntentToken: number;
+  requestSearchFocus: () => void;
   savedPropertyIds: string[];
   toggleSaveProperty: (id: string) => void;
   isSaved: (id: string) => boolean;
@@ -704,6 +736,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setLocalIsLoggedIn(next);
   };
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [authIntent, setAuthIntent] = useState<AuthIntent>('save');
+
+  const openAuthModal = (intent: AuthIntent) => {
+    setAuthIntent(intent);
+    setIsAuthModalOpen(true);
+  };
   const [pendingSavePropertyId, setPendingSavePropertyId] = useState<string | null>(null);
   const [filterState, setFilterState] = useState<FilterState>(initialFilterState);
   // Starts empty for everyone. The wishlist only ever holds what this account
@@ -812,7 +850,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!trimmed) return;
 
     if (!isLoggedIn) {
-      setIsAuthModalOpen(true);
+      openAuthModal('message');
       addToast('Login Required', 'Please log in to message a caretaker or landlord.', 'info');
       return;
     }
@@ -851,7 +889,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const startOrOpenChat = (participant: ChatParticipant) => {
     if (!isLoggedIn) {
-      setIsAuthModalOpen(true);
+      openAuthModal('message');
       addToast('Login Required', 'Please log in to message a caretaker or landlord.', 'info');
       return;
     }
@@ -1147,6 +1185,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setFilterState(initialFilterState);
   };
 
+  /** See `searchIntentToken` on the context type for why this counts up. */
+  const [searchIntentToken, setSearchIntentToken] = useState(0);
+  const requestSearchFocus = () => setSearchIntentToken(n => n + 1);
+
   /**
    * "Show all" widens the search without leaving the area the hunter picked —
    * that choice is the one thing they rarely want undone. Everything else,
@@ -1162,7 +1204,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addSiteReview = (rating: number, listingAccuracy: ListingAccuracy, comment: string): boolean => {
     if (!isLoggedIn) {
       addToast('Sign In Required', 'Please log in or register to review keja-hunt.', 'info');
-      setIsAuthModalOpen(true);
+      openAuthModal('review');
       return false;
     }
 
@@ -1337,7 +1379,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const toggleSaveProperty = (id: string) => {
     if (!isLoggedIn) {
       setPendingSavePropertyId(id);
-      setIsAuthModalOpen(true);
+      openAuthModal('save');
       addToast('Login or Register Required', 'Please register or log in to save properties to your wishlist.', 'info');
       return;
     }
@@ -1605,12 +1647,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         logout,
         isAuthModalOpen,
         setIsAuthModalOpen,
+        authIntent,
+        openAuthModal,
         pendingSavePropertyId,
         setPendingSavePropertyId,
         filterState,
         setFilterState,
         resetFilters,
         showAllInLocation,
+        searchIntentToken,
+        requestSearchFocus,
         savedPropertyIds,
         toggleSaveProperty,
         isSaved,

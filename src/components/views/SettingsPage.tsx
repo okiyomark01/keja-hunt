@@ -16,7 +16,7 @@ export const SettingsPage: React.FC = () => {
   return (
     <div className="bg-slate-50 dark:bg-slate-950 py-6 transition-colors">
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-        <BackBar />
+        <BackBar to="home" />
 
         <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white">Account Settings</h1>
 

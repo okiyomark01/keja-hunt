@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, lazy, Suspense } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -11,25 +11,71 @@ import { ToastContainer } from './components/common/ToastContainer';
 import { AuthRequiredModal } from './components/common/AuthRequiredModal';
 
 // Views
+//
+// Only the landing page is imported eagerly. There is no router, so every
+// visit starts on 'home' — code-splitting that view would buy nothing and
+// cost an extra round-trip before the first paint. Everything else is a
+// `lazy` chunk the browser only fetches once the visitor asks for it, which
+// keeps recharts (dashboards), the admin console and the upload modals out of
+// the bundle a first-time visitor has to download and parse.
 import { LandingPage } from './components/views/LandingPage';
-import { PropertyListPage } from './components/views/PropertyListPage';
-import { LocationsPage } from './components/views/LocationsPage';
-import { HouseTypesPage } from './components/views/HouseTypesPage';
-import { PropertyDetailsPage } from './components/views/PropertyDetailsPage';
-import { TenantDashboard } from './components/views/TenantDashboard';
-import { LandlordDashboard } from './components/views/LandlordDashboard';
-import { CaretakerDashboard } from './components/views/CaretakerDashboard';
-import { AdminDashboard } from './components/views/AdminDashboard';
-import { ChatPage } from './components/views/ChatPage';
-import { FavouritesPage } from './components/views/FavouritesPage';
-import { ProfilePage } from './components/views/ProfilePage';
-import { ReviewsPage } from './components/views/ReviewsPage';
-import { SettingsPage } from './components/views/SettingsPage';
-import { AboutPage } from './components/views/AboutPage';
-import { ContactPage } from './components/views/ContactPage';
-import { LoginPage } from './components/views/LoginPage';
-import { RegisterPage } from './components/views/RegisterPage';
-import { ErrorPage } from './components/views/ErrorPage';
+
+const PropertyListPage = lazy(() =>
+  import('./components/views/PropertyListPage').then((m) => ({ default: m.PropertyListPage })));
+const LocationsPage = lazy(() =>
+  import('./components/views/LocationsPage').then((m) => ({ default: m.LocationsPage })));
+const HouseTypesPage = lazy(() =>
+  import('./components/views/HouseTypesPage').then((m) => ({ default: m.HouseTypesPage })));
+const PropertyDetailsPage = lazy(() =>
+  import('./components/views/PropertyDetailsPage').then((m) => ({ default: m.PropertyDetailsPage })));
+const TenantDashboard = lazy(() =>
+  import('./components/views/TenantDashboard').then((m) => ({ default: m.TenantDashboard })));
+const LandlordDashboard = lazy(() =>
+  import('./components/views/LandlordDashboard').then((m) => ({ default: m.LandlordDashboard })));
+const CaretakerDashboard = lazy(() =>
+  import('./components/views/CaretakerDashboard').then((m) => ({ default: m.CaretakerDashboard })));
+const AdminDashboard = lazy(() =>
+  import('./components/views/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const ChatPage = lazy(() =>
+  import('./components/views/ChatPage').then((m) => ({ default: m.ChatPage })));
+const FavouritesPage = lazy(() =>
+  import('./components/views/FavouritesPage').then((m) => ({ default: m.FavouritesPage })));
+const ProfilePage = lazy(() =>
+  import('./components/views/ProfilePage').then((m) => ({ default: m.ProfilePage })));
+const ReviewsPage = lazy(() =>
+  import('./components/views/ReviewsPage').then((m) => ({ default: m.ReviewsPage })));
+const SettingsPage = lazy(() =>
+  import('./components/views/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const AboutPage = lazy(() =>
+  import('./components/views/AboutPage').then((m) => ({ default: m.AboutPage })));
+const ContactPage = lazy(() =>
+  import('./components/views/ContactPage').then((m) => ({ default: m.ContactPage })));
+const LoginPage = lazy(() =>
+  import('./components/views/LoginPage').then((m) => ({ default: m.LoginPage })));
+const RegisterPage = lazy(() =>
+  import('./components/views/RegisterPage').then((m) => ({ default: m.RegisterPage })));
+const ErrorPage = lazy(() =>
+  import('./components/views/ErrorPage').then((m) => ({ default: m.ErrorPage })));
+
+/**
+ * Placeholder shown while a view's chunk is in flight.
+ *
+ * A spinner is deliberately not used: on a warm cache the chunk resolves in a
+ * few milliseconds and a spinner would flash. This is a quiet skeleton that
+ * only reads as content-shaped, and it reserves roughly a screen of height so
+ * the page does not collapse under the header mid-navigation.
+ */
+const ViewLoading: React.FC = () => (
+  <div className="flex-1 min-h-[60vh] p-4 sm:p-6 space-y-4" aria-busy="true" aria-live="polite">
+    <span className="sr-only">Loading page</span>
+    <div className="h-8 w-1/3 rounded-xl bg-slate-200 dark:bg-slate-800 animate-pulse" />
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <div key={i} className="h-56 rounded-2xl bg-slate-200 dark:bg-slate-800 animate-pulse" />
+      ))}
+    </div>
+  </div>
+);
 
 const AppContent: React.FC = () => {
   const { activePage, selectedPropertyId, isLoggedIn } = useApp();
@@ -45,6 +91,29 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
   }, [activePage, selectedPropertyId]);
+
+  // Warm the two chunks a visitor almost always asks for next — the listings
+  // grid and a property's details — once the browser is idle and the landing
+  // page has settled. Deferring to idle keeps these off the critical path;
+  // fetching them at all means the first navigation does not pay a round-trip.
+  useEffect(() => {
+    if (activePage !== 'home' && activePage !== 'landing') return;
+
+    const warm = () => {
+      void import('./components/views/PropertyListPage');
+      void import('./components/views/PropertyDetailsPage');
+    };
+
+    // requestIdleCallback is still missing on Safari < 17; a timeout is a fine
+    // stand-in because this work is optional either way.
+    const idle = window.requestIdleCallback;
+    if (idle) {
+      const handle = idle(warm, { timeout: 3000 });
+      return () => window.cancelIdleCallback?.(handle);
+    }
+    const handle = window.setTimeout(warm, 1500);
+    return () => window.clearTimeout(handle);
+  }, [activePage]);
 
   const renderView = () => {
     /*
@@ -136,7 +205,14 @@ const AppContent: React.FC = () => {
         <Navbar />
         <SuspensionBanner />
         <main className="flex-1 flex flex-col">
-          {renderView()}
+          {/* Every view but the landing page arrives as its own chunk, so there
+              is a gap between the tap and the view. The fallback holds the
+              main area's height rather than collapsing it, which would yank
+              the footer up the screen and back down again on every
+              navigation. */}
+          <Suspense fallback={<ViewLoading />}>
+            {renderView()}
+          </Suspense>
         </main>
         {!isAuthScreen && <Footer />}
         <ToastContainer />
