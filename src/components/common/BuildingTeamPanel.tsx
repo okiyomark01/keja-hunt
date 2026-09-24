@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Users, Loader2, UserPlus, UserMinus, History, AlertCircle, RefreshCw,
+  Users, Loader2, UserPlus, UserMinus, History, AlertCircle,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { Property } from '../../types';
@@ -198,13 +198,6 @@ export const BuildingTeamPanel: React.FC<{ property: Property }> = ({ property }
             <History className="w-4 h-4 text-emerald-500" />
             <span>Activity on this building</span>
           </h3>
-          <button
-            onClick={() => void loadCaretakers()}
-            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400"
-            aria-label="Refresh"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
         </div>
 
         {activity.length === 0 ? (

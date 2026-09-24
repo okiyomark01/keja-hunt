@@ -534,7 +534,9 @@ export const AddBuildingModal: React.FC<AddBuildingModalProps> = ({
                         : 'border-slate-800 opacity-60 hover:opacity-100'
                     }`}
                   >
-                    <img src={img} alt={`Building exterior preset ${idx + 1}`} className="w-full h-full object-cover" />
+                    <img
+  loading="lazy"
+  decoding="async" src={img} alt={`Building exterior preset ${idx + 1}`} className="w-full h-full object-cover" />
                     {selectedPhotoUrl === img && !customPhotoUrl && (
                       <div className="absolute inset-0 bg-emerald-600/30 flex items-center justify-center">
                         <CheckCircle2 className="w-5 h-5 text-white" />
@@ -578,7 +580,9 @@ export const AddBuildingModal: React.FC<AddBuildingModalProps> = ({
                     <div className="grid grid-cols-4 sm:grid-cols-5 gap-2 mt-2">
                       {uploads.map((url, i) => (
                         <div key={url} className="relative group aspect-square">
-                          <img src={url} alt={`Building photo ${i + 1}`} className="w-full h-full object-cover rounded-xl border border-slate-800" />
+                          <img
+  loading="lazy"
+  decoding="async" src={url} alt={`Building photo ${i + 1}`} className="w-full h-full object-cover rounded-xl border border-slate-800" />
                           {i === 0 && (
                             <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9px] font-black">
                               CARD

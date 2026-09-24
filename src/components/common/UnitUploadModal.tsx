@@ -625,6 +625,8 @@ export const UnitUploadModal: React.FC<UnitUploadModalProps> = ({
                       className="relative group aspect-square rounded-2xl overflow-hidden border border-slate-700 bg-slate-950 shadow-sm"
                     >
                       <img
+                        loading="lazy"
+                        decoding="async"
                         src={imgUrl}
                         alt={`Unit photo ${idx + 1}`}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform"

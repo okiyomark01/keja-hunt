@@ -27,6 +27,34 @@
     text-size-adjust: 100%;
   }
 
+  /*
+   * A hand cursor on anything that acts like a button.
+   *
+   * Tailwind v3's preflight set `cursor: pointer` on `button` and
+   * `[role="button"]`; v4 dropped it and deferred to the UA default, which for
+   * a <button> is the plain arrow. So every button in the app — every nav row,
+   * every chip, every modal action — silently stopped looking clickable at the
+   * upgrade, and the fix had been creeping in one `cursor-pointer` class at a
+   * time across a dozen files.
+   *
+   * Restored once here instead. `summary` and a `label` bound to a control are
+   * included for the same reason: they take a click and act on it.
+   */
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  label[for],
+  summary {
+    cursor: pointer;
+  }
+
+  /* The counterpart: disabled buttons already read as dimmed via
+     `disabled:opacity-50`, and the cursor should say the same thing rather
+     than inviting a click that does nothing. */
+  button:disabled,
+  [role='button'][aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+
   body {
     font-family: 'Manrope', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     background-color: var(--bg-light);
@@ -43,15 +71,6 @@
 
 .font-serif-display {
   font-family: 'Playfair Display', serif;
-}
-
-/* Hero headline face. Manrope has no italic cut, so the slant on a display-size
-   line has to come from a family that actually draws one — see the font link in
-   index.html. */
-.font-display-italic {
-  font-family: 'Montserrat', 'Manrope', system-ui, sans-serif;
-  font-style: italic;
-  font-optical-sizing: auto;
 }
 
 /* iOS Safari draws <select> as a native menulist whose height comes from its own
@@ -330,6 +349,38 @@
 }
 
 /*
+ * Splash loader: a gold arc travelling the outline of the logo tile.
+ *
+ * It traces a rounded rect rather than a circle so it follows the mark's own
+ * corners — a circle around a squircle leaves four uneven gaps. Driven by
+ * stroke-dashoffset rather than a rotation, because rotating a rounded square
+ * makes its corners swing rather than the arc travel.
+ *
+ * 324 is the path's perimeter in viewBox units: two 40-unit straights on each
+ * axis plus 2πr for the four corner quadrants (r = 26). The dash pattern in the
+ * markup has to add up to the same number, or the arc drifts every lap.
+ */
+@keyframes splash-trace {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -324;
+  }
+}
+
+.splash-trace {
+  animation: splash-trace 1.4s linear infinite;
+}
+
+/* A stationary arc still reads as "not finished". */
+@media (prefers-reduced-motion: reduce) {
+  .splash-trace {
+    animation: none;
+  }
+}
+
+/*
  * Minimum tap-safe input size.
  *
  * iOS Safari zooms the whole page in whenever a focused text field renders
@@ -344,7 +395,10 @@
  * no desktop browser does this.
  *
  * A field that genuinely wants a different size on a phone opts out with
- * `data-font-size="keep"` — the OTP boxes do, to stay large and legible.
+ * `data-font-size="keep"` — the OTP boxes do, to stay large and legible, and
+ * the admin CMS fields do in the other direction: that form is a dense wall of
+ * site copy, and at 16px every value was clipped mid-word. It trades the
+ * focus-zoom back, which is a fair deal on an admin-only screen.
  */
 @media (max-width: 639.98px) {
   input:not([type='checkbox']):not([type='radio']):not([type='file']):not([data-font-size='keep']),

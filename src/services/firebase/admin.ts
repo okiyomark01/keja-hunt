@@ -149,6 +149,38 @@ export async function setUserApproved(uid: string, approved: boolean): Promise<v
   await batch.commit();
 }
 
+/**
+ * Put a warning in front of an account without stopping them working.
+ *
+ * Overwrites any previous one rather than keeping a list: what the person
+ * needs on their screen is what they must fix now, and a stack of old notices
+ * is read as noise and dismissed as a block. The complaint trail is the
+ * history; this is the message.
+ */
+export async function warnUser(uid: string, adminUid: string, message: string): Promise<void> {
+  if (!message.trim()) throw new Error('A warning needs something the user can act on.');
+  const batch = writeBatch(getDbOrThrow());
+  batch.update(doc(usersCol(), uid), {
+    warning: message.trim(),
+    warnedAt: serverTimestamp(),
+    warnedBy: adminUid,
+    updatedAt: serverTimestamp(),
+  });
+  await batch.commit();
+}
+
+/** Clears a warning once it has been acted on, or was sent in error. */
+export async function clearWarning(uid: string): Promise<void> {
+  const batch = writeBatch(getDbOrThrow());
+  batch.update(doc(usersCol(), uid), {
+    warning: null,
+    warnedAt: null,
+    warnedBy: null,
+    updatedAt: serverTimestamp(),
+  });
+  await batch.commit();
+}
+
 export async function setUserVerified(uid: string, verified: boolean): Promise<void> {
   const batch = writeBatch(getDbOrThrow());
   batch.update(doc(usersCol(), uid), { verified, updatedAt: serverTimestamp() });
@@ -255,7 +287,19 @@ export async function reinstateUser(uid: string): Promise<void> {
 export async function resolveReview(propertyId: string, decision: 'approve' | 'remove'): Promise<void> {
   const batch = writeBatch(getDbOrThrow());
   if (decision === 'approve') {
-    batch.update(doc(propsCol(), propertyId), { reviewStatus: 'ok', updatedAt: serverTimestamp() });
+    // `verified` goes with it, in the same batch.
+    //
+    // Confirming the claim IS the check: an admin has rung the landlord the
+    // caretaker named and had them confirm they own the block. Leaving the
+    // badge off meant that building then turned up in the verification list
+    // asking to be approved a second time, by the same person, against the
+    // same evidence — and until they did, a listing an admin had personally
+    // cleared looked unverified to every house hunter.
+    batch.update(doc(propsCol(), propertyId), {
+      reviewStatus: 'ok',
+      verified: true,
+      updatedAt: serverTimestamp(),
+    });
   } else {
     batch.update(doc(propsCol(), propertyId), { publiclyVisible: false, updatedAt: serverTimestamp() });
   }

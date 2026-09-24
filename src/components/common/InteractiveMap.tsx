@@ -150,6 +150,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
             <div className="rounded-2xl glass-card p-3 border border-emerald-500/30 shadow-2xl bg-white/95 dark:bg-slate-900/95 flex gap-3 sm:gap-3.5 items-center">
               <div className="relative w-16 h-16 sm:w-24 sm:h-24 rounded-xl overflow-hidden shrink-0">
                 <img
+                  loading="lazy"
+                  decoding="async"
                   src={activeProperty.images[0]}
                   alt={activeProperty.title}
                   className="w-full h-full object-cover"

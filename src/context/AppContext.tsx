@@ -212,9 +212,21 @@ interface AppContextType {
   requestHotSlot: (propertyId: string, requestedByName: string) => void;
   approveHotRequest: (requestId: string) => void;
   rejectHotRequest: (requestId: string, adminNote?: string) => void;
+  /**
+   * What the site renders. While the CMS is previewing an unsaved edit this is
+   * the draft, so every page shows the pending change without it being written
+   * anywhere. `savedSiteContent` is the copy that is actually persisted.
+   */
   siteContent: SiteContent;
+  savedSiteContent: SiteContent;
   updateSiteContent: (updated: Partial<SiteContent> | ((prev: SiteContent) => SiteContent)) => void;
   resetSiteContent: () => void;
+  /** Non-null while an unsaved CMS section is being previewed on the live site. */
+  sitePreviewDraft: SiteContent | null;
+  /** Which CMS section the preview came from, so the editor can be restored. */
+  sitePreviewSection: string | null;
+  startSitePreview: (draft: SiteContent, section: string) => void;
+  endSitePreview: () => void;
   locations: LocationArea[];
   addLocation: (loc: LocationArea) => void;
   updateLocation: (id: string, patch: Partial<LocationArea>) => void;
@@ -986,6 +998,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  /*
+   * CMS preview draft.
+   *
+   * The admin can look at an edited section on the real page before committing
+   * it. The draft is held here and handed to consumers in place of the saved
+   * copy, so nothing is written to localStorage until Save — closing the tab
+   * mid-preview loses the draft, which is the point.
+   */
+  const [sitePreview, setSitePreview] = useState<{ content: SiteContent; section: string } | null>(null);
+
+  const startSitePreview = (draft: SiteContent, section: string) => {
+    setSitePreview({ content: draft, section });
+  };
+
+  const endSitePreview = () => setSitePreview(null);
+
   const [locations, setLocations] = useState<LocationArea[]>(
     () => loadList(LOCATIONS_KEY, DEFAULT_LOCATIONS)
   );
@@ -1690,9 +1718,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         requestHotSlot,
         approveHotRequest,
         rejectHotRequest,
-        siteContent,
+        siteContent: sitePreview ? sitePreview.content : siteContent,
+        savedSiteContent: siteContent,
         updateSiteContent,
         resetSiteContent,
+        sitePreviewDraft: sitePreview ? sitePreview.content : null,
+        sitePreviewSection: sitePreview ? sitePreview.section : null,
+        startSitePreview,
+        endSitePreview,
         locations,
         addLocation,
         updateLocation,

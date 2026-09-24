@@ -326,6 +326,8 @@ export const AppPromoToast: React.FC = () => {
                 `h-auto` lets the height follow so the artwork never distorts. */}
             <div className="flex items-center gap-2 mt-1.5">
               <img
+                loading="lazy"
+                decoding="async"
                 src="/badge-app-store.svg"
                 alt="Download on the App Store"
                 className="h-6 w-auto max-w-[calc(50%-0.25rem)] object-contain rounded-md"
@@ -336,6 +338,8 @@ export const AppPromoToast: React.FC = () => {
                   className="rounded-md active:opacity-80 transition-opacity max-w-[calc(50%-0.25rem)]"
                 >
                   <img
+                    loading="lazy"
+                    decoding="async"
                     src="/badge-google-play.png"
                     alt="Get it on Google Play — install this app"
                     className="h-6 w-auto max-w-full object-contain"
@@ -343,6 +347,8 @@ export const AppPromoToast: React.FC = () => {
                 </button>
               ) : (
                 <img
+                  loading="lazy"
+                  decoding="async"
                   src="/badge-google-play.png"
                   alt="Get it on Google Play"
                   className="h-6 w-auto max-w-[calc(50%-0.25rem)] object-contain"

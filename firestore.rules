@@ -305,9 +305,16 @@ service cloud.firestore {
         && onlyChanged(['status', 'resolvedBy', 'resolvedNote', 'resolvedAt'])
         && request.resource.data.status in ['open', 'upheld', 'dismissed'];
 
-      // The record outlives the decision, so an upheld complaint cannot be
-      // tidied away later to make an account look clean.
-      allow delete: if false;
+      // Admins can delete, at the site owner's request, so the queue can be
+      // cleared of test reports and spam.
+      //
+      // Worth knowing what this gives up: the record no longer outlives the
+      // decision, so an upheld complaint *can* be tidied away later to make an
+      // account look clean, and nothing in the database will show that it
+      // happened. Resolving (upheld/dismissed) keeps the history and is the
+      // better answer for a genuine report; this is for rows that should never
+      // have existed.
+      allow delete: if isAdmin();
     }
   }
 }

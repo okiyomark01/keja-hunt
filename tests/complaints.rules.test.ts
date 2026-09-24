@@ -222,10 +222,22 @@ describe('complaints: resolving', () => {
 });
 
 describe('complaints: deleting', () => {
-  it('refuses everyone, admins included — the record outlives the decision', async () => {
+  // Admins can clear test rows and spam from the queue. The cost is that a
+  // record no longer outlives the decision made on it, which is why resolving
+  // — not deleting — remains the answer for a genuine report.
+  it('allows an admin', async () => {
     await existing(TENANT, LANDLORD);
-    await assertFails(deleteDoc(doc(as(ADMIN), 'complaints', id(TENANT, LANDLORD))));
+    await assertSucceeds(deleteDoc(doc(as(ADMIN), 'complaints', id(TENANT, LANDLORD))));
+  });
+
+  it('refuses the accused, who would otherwise erase the case against them', async () => {
+    await existing(TENANT, LANDLORD);
     await assertFails(deleteDoc(doc(as(LANDLORD), 'complaints', id(TENANT, LANDLORD))));
+  });
+
+  it('refuses the reporter, so a report cannot be withdrawn under pressure', async () => {
+    await existing(TENANT, LANDLORD);
+    await assertFails(deleteDoc(doc(as(TENANT), 'complaints', id(TENANT, LANDLORD))));
   });
 });
 

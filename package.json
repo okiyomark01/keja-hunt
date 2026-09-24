@@ -20,6 +20,7 @@
     "grant": "tsx scripts/grantBuildings.ts",
     "reset-password": "tsx scripts/resetPassword.ts",
     "wipe": "tsx scripts/wipeAccounts.ts",
+    "prune": "tsx scripts/pruneActivity.ts",
     "migrate": "tsx scripts/migrateToPasswords.ts",
     "images": "tsx scripts/localiseImages.ts"
   },

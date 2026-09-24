@@ -23,6 +23,8 @@ export const ProfilePhoto: React.FC<ProfilePhotoProps> = ({
   if (profileImage) {
     return (
       <img
+        loading="lazy"
+        decoding="async"
         src={profileImage}
         alt="Your profile photo"
         className={`${className} object-cover bg-slate-100 dark:bg-slate-800`}

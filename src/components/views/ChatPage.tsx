@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { BackBar } from '../common/BackBar';
+import { ArrowLeft } from 'lucide-react';
 import {
   MessageSquare, Send, Phone, Image, Mic, CheckCheck,
   ShieldCheck, Copy, X
@@ -24,6 +25,18 @@ export const ChatPage: React.FC = () => {
   } = useApp();
 
   const [inputText, setInputText] = useState('');
+  /**
+   * Which of the two panes a phone is looking at.
+   *
+   * Both columns are always in the DOM — from `md` they sit side by side and
+   * this is ignored. Below that they are one on top of the other inside a
+   * fixed-height box, so the thread was off the bottom of it: tapping a name
+   * selected the conversation and appeared to do nothing at all. Held
+   * separately from `activeConversationId` because that gets set for us — by
+   * the effect below, and by "Message caretaker" elsewhere in the app — and
+   * neither of those should drag a phone out of the list it is reading.
+   */
+  const [threadOpenOnPhone, setThreadOpenOnPhone] = useState(false);
   const [isPhoneVisible, setIsPhoneVisible] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
 
@@ -72,9 +85,11 @@ export const ChatPage: React.FC = () => {
         <div className="mb-4">
           <BackBar to="property_list" />
         </div>
-        <div className="rounded-3xl glass-card border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-2xl grid grid-cols-1 md:grid-cols-3 h-[720px] bg-white dark:bg-slate-900">
+        <div className="rounded-3xl glass-card border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-2xl grid grid-cols-1 md:grid-cols-3 h-[calc(100dvh-11rem)] min-h-[26rem] md:h-[720px] bg-white dark:bg-slate-900">
           {/* Left Column: Conversation List */}
-          <div className="border-r border-slate-200 dark:border-slate-800 flex flex-col h-full bg-slate-50/50 dark:bg-slate-950/50">
+          <div className={`border-r border-slate-200 dark:border-slate-800 flex-col h-full bg-slate-50/50 dark:bg-slate-950/50 md:flex ${
+            threadOpenOnPhone ? 'hidden' : 'flex'
+          }`}>
             <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center">
               <div className="min-w-0">
                 <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Messages</h3>
@@ -99,14 +114,23 @@ export const ChatPage: React.FC = () => {
                   <button
                     key={c.id}
                     type="button"
-                    onClick={() => setActiveConversationId(c.id)}
+                    onClick={() => {
+                      setActiveConversationId(c.id);
+                      setThreadOpenOnPhone(true);
+                    }}
                     className={`w-full p-3 rounded-2xl cursor-pointer transition-colors flex items-center gap-3 text-left ${
                       isActive ? 'bg-emerald-600 text-white shadow-md' : 'hover:bg-slate-200/60 dark:hover:bg-slate-800'
                     }`}
                   >
                     <div className="relative shrink-0">
                       {c.participantAvatar ? (
-                        <img src={c.participantAvatar} alt={c.participantName} className="w-10 h-10 rounded-full object-cover" />
+                        <img
+                          loading="lazy"
+                          decoding="async"
+                          src={c.participantAvatar}
+                          alt={c.participantName}
+                          className="w-10 h-10 rounded-full object-cover"
+                        />
                       ) : (
                         <span className="w-10 h-10 rounded-full bg-slate-300 dark:bg-slate-700 flex items-center justify-center text-xs font-bold text-slate-700 dark:text-slate-200">
                           {c.participantName.charAt(0)}
@@ -149,7 +173,9 @@ export const ChatPage: React.FC = () => {
           </div>
 
           {/* Right Column: Chat Window */}
-          <div className="md:col-span-2 flex flex-col h-full bg-white dark:bg-slate-900">
+          <div className={`md:col-span-2 flex-col h-full bg-white dark:bg-slate-900 md:flex ${
+            threadOpenOnPhone ? 'flex' : 'hidden'
+          }`}>
             {!activeConversation ? (
               <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center px-8">
                 <div className="w-14 h-14 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
@@ -164,10 +190,23 @@ export const ChatPage: React.FC = () => {
               <>
                 {/* Header */}
                 <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                    {/* The only way back to the list on a phone — the list is
+                        not on screen to click, and there is no router here to
+                        give the browser's own back button a meaning. */}
+                    <button
+                      type="button"
+                      onClick={() => setThreadOpenOnPhone(false)}
+                      aria-label="Back to messages"
+                      className="md:hidden w-8 h-8 -ml-1 rounded-lg shrink-0 flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
                     <div className="relative shrink-0">
                       {activeConversation.participantAvatar ? (
                         <img
+                          loading="lazy"
+                          decoding="async"
                           src={activeConversation.participantAvatar}
                           alt={activeConversation.participantName}
                           className="w-10 h-10 rounded-full object-cover border-2 border-emerald-500"

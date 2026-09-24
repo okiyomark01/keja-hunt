@@ -422,7 +422,7 @@ export interface SiteHowItWorksConfig {
 export interface SiteTestimonialItem {
   id: string;
   authorName: string;
-  role: string;
+  /** Building or area the reviewer rented in — what a reader actually checks. */
   location: string;
   avatar: string;
   rating: number;

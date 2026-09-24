@@ -6,6 +6,7 @@ import { PropertyHouseUnit } from '../../types';
 import { UnitUploadModal } from '../common/UnitUploadModal';
 import { UnitInventoryManager } from '../common/UnitInventoryManager';
 import { PortalSidebar, PortalSidebarTrigger } from '../common/PortalSidebar';
+import { usePublishPortalTabs, type PortalTab } from '../../context/PortalTabsContext';
 import { EditBuildingModal } from '../common/EditBuildingModal';
 import { AddBuildingModal } from '../common/AddBuildingModal';
 import { EditListingCardModal } from '../common/EditListingCardModal';
@@ -174,6 +175,36 @@ export const CaretakerDashboard: React.FC = () => {
       'success'
     );
   };
+
+  /* Published to the navbar's menu sheet.
+
+     This portal has no tab bar to mirror — its navigation is the overview plus
+     one entry per assigned building — so those are what it publishes. The
+     drawer inside the page stays: it carries a search field over the same
+     list, which is what makes it usable once a caretaker holds more buildings
+     than a menu can reasonably show. */
+  const caretakerTabs: PortalTab[] = [
+    { id: 'overview', label: 'General Dashboard', Icon: LayoutDashboard },
+    ...properties.map((prop): PortalTab => ({
+      id: `building:${prop.id}`,
+      label: prop.buildingName || prop.title,
+      Icon: Building2,
+      badge: `${statsByProperty[prop.id]?.vacantTotal ?? 0} vacant`,
+      urgent: (statsByProperty[prop.id]?.vacantTotal ?? 0) > 0,
+    })),
+  ];
+
+  usePublishPortalTabs({
+    title: 'Assigned buildings',
+    tabs: caretakerTabs,
+    // The general dashboard is where the portal opens; Dashboard is it.
+    rootTabId: 'overview',
+    activeId: view.kind === 'overview' ? 'overview' : `building:${view.propertyId}`,
+    onSelect: (id) => {
+      if (id === 'overview') setView({ kind: 'overview' });
+      else openBuilding(id.slice('building:'.length));
+    },
+  });
 
   return (
     <div className="bg-slate-50 dark:bg-slate-950 py-6 transition-colors">
@@ -613,6 +644,8 @@ export const CaretakerDashboard: React.FC = () => {
                           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
                             {unit.unitImages.map((imgUrl, imgIdx) => (
                               <img
+                                loading="lazy"
+                                decoding="async"
                                 key={imgIdx}
                                 src={imgUrl}
                                 alt={`Unit ${unit.unitNumber} photo ${imgIdx + 1}`}

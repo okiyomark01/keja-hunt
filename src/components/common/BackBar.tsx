@@ -44,6 +44,16 @@ interface BackBarProps {
   label?: string;
   /** `dark` for surfaces that are dark in both themes — the admin console. */
   tone?: 'default' | 'dark';
+  /**
+   * Go back without changing page.
+   *
+   * A portal is several screens under one `ViewPage`: the admin console holds
+   * ten sections, and from inside one of them "back" means its own overview,
+   * not the landing page the whole portal sits on. `to` still names the
+   * destination for the label, so the wording stays in `PAGE_LABELS` with
+   * every other route's.
+   */
+  onBack?: () => void;
 }
 
 /**
@@ -64,14 +74,14 @@ interface BackBarProps {
  * already looks for them, and making `to` required means a new page cannot
  * quietly reintroduce the guess.
  */
-export const BackBar: React.FC<BackBarProps> = ({ to, label, tone = 'default' }) => {
+export const BackBar: React.FC<BackBarProps> = ({ to, label, tone = 'default', onBack }) => {
   const { setActivePage } = useApp();
 
   const text = label ?? `Back to ${PAGE_LABELS[to] ?? 'Home'}`;
 
   return (
     <button
-      onClick={() => setActivePage(to)}
+      onClick={() => (onBack ? onBack() : setActivePage(to))}
       className={`flex items-center gap-2 text-xs font-bold hover:text-emerald-600 transition-colors ${
         tone === 'dark' ? 'text-slate-300' : 'text-slate-600 dark:text-slate-300'
       }`}

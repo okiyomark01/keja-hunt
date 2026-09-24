@@ -2,6 +2,7 @@ import React, { useEffect, lazy, Suspense } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { PortalTabsProvider } from './context/PortalTabsContext';
 import { AuthGate } from './components/common/AuthGate';
 import { SuspensionBanner } from './components/common/SuspensionBanner';
 import { Navbar } from './components/common/Navbar';
@@ -9,6 +10,7 @@ import { Footer } from './components/common/Footer';
 import { MobileTabBar } from './components/common/MobileTabBar';
 import { ToastContainer } from './components/common/ToastContainer';
 import { AuthRequiredModal } from './components/common/AuthRequiredModal';
+import { CmsPreviewBar } from './components/admin/CmsPreviewBar';
 
 // Views
 //
@@ -215,6 +217,7 @@ const AppContent: React.FC = () => {
           </Suspense>
         </main>
         {!isAuthScreen && <Footer />}
+        <CmsPreviewBar />
         <ToastContainer />
         <AuthRequiredModal />
         <MobileTabBar />
@@ -233,7 +236,12 @@ export default function App() {
             as being signed out and then signed back in on every refresh. */}
         <AuthGate>
           <AppProvider>
-            <AppContent />
+            {/* Inside AppProvider so a portal can publish tabs whose badges are
+                derived from app state, and outside AppContent so the navbar and
+                the portal read the same registration. */}
+            <PortalTabsProvider>
+              <AppContent />
+            </PortalTabsProvider>
           </AppProvider>
         </AuthGate>
       </AuthProvider>

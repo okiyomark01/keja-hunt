@@ -217,6 +217,7 @@ export const PROPERTIES: Property[] = [
   {
     id: 'prop-3',
     title: 'Spacious Studio Apartment in Ruaka Town',
+    buildingName: 'Ruaka Court Studios',
     description: 'Charming and bright studio unit ideal for young professionals or students. Located 5 minutes drive from Two Rivers Mall. Includes fitted wardrobe, instant shower, private balcony, security guarding, and unlimited fiber internet connection.',
     priceKsh: 18000,
     depositKsh: 18000,
@@ -322,6 +323,7 @@ export const PROPERTIES: Property[] = [
   {
     id: 'prop-5',
     title: 'Affordable 1 Bedroom Apartment in South B',
+    buildingName: 'Mariakani View Apartments',
     description: 'Clean and secure 1 bedroom unit in South B near Mariakani Estate. Tile flooring, spacious living area, ample water storage tanks, secure compound with night security guard. Walking distance to South B Shopping Centre.',
     priceKsh: 26000,
     depositKsh: 26000,

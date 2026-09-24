@@ -50,12 +50,17 @@
     <link rel="preconnect" href="https://firebasestorage.googleapis.com" crossorigin>
     <!-- Firestore is opened by the app shell on load for the same reason. -->
     <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
-    <!-- Montserrat is here for its true italic. Manrope, the body face, ships
-         upright only, so `font-style: italic` on it gets a synthetic slant the
-         browser shears out of the upright outlines — passable at small sizes,
-         visibly wrong on a display-size headline. Only the two heavy italic
-         weights the hero headline uses are requested. -->
-    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&family=Montserrat:ital,wght@1,700;1,800;1,900&family=Playfair+Display:ital,wght@0,600;0,700;0,800;1,600;1,700&display=swap" rel="stylesheet">
+    <!-- Sixteen font files down to six.
+         Montserrat is gone entirely: it existed for `.font-display-italic`,
+         a class no component uses, so three italic cuts were downloading on
+         every page for nothing. Playfair drops from seven weights to the one
+         weight actually drawn — a single decorative numeral on the locations
+         page. Manrope loses 300, which no `font-light` anywhere asks for.
+         These are render-blocking, so each one removed is text on screen
+         sooner. Note 900 is deliberately absent: `font-black` is synthesised
+         from 800, exactly as it is today, rather than adding a seventh file
+         and changing how a hundred headings render. -->
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:wght@700&display=swap" rel="stylesheet">
   </head>
   <body class="premium-gradient">
     <div id="root"></div>

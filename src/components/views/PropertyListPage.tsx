@@ -254,6 +254,8 @@ export const PropertyListPage: React.FC = () => {
               hero's bottom edge. */}
           <div className="absolute inset-0 overflow-hidden rounded-b-sm sm:rounded-b-md">
             <img
+              loading="lazy"
+              decoding="async"
               src={BROWSE_HERO_IMAGE}
               alt=""
               aria-hidden="true"

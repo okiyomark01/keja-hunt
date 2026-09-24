@@ -235,6 +235,8 @@ export const ReviewsPage: React.FC = () => {
                   <div className="flex items-start justify-between flex-wrap gap-2">
                     <div className="flex items-center gap-3 min-w-0">
                       <img
+                        loading="lazy"
+                        decoding="async"
                         src={rev.authorAvatar}
                         alt={rev.authorName}
                         className="w-10 h-10 rounded-full object-cover border border-emerald-500/30 shrink-0"

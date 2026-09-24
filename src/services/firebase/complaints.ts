@@ -12,7 +12,7 @@
  */
 import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, query, where, orderBy,
-  limit as fsLimit, serverTimestamp, onSnapshot,
+  limit as fsLimit, serverTimestamp, onSnapshot, writeBatch,
 } from 'firebase/firestore';
 import type {
   ComplaintCategory, ComplaintDoc, ComplaintStatus,
@@ -194,3 +194,23 @@ export async function resolveComplaint(
 
 export { COMPLAINT_THRESHOLD };
 export type { ComplaintDoc, ComplaintCategory, ComplaintStatus };
+
+/**
+ * Deletes complaints outright.
+ *
+ * Distinct from resolving, and a blunter thing: resolving leaves the record an
+ * admin reads when the same person is reported again, while this leaves
+ * nothing at all. It exists for rows that should never have been filed — test
+ * data, spam, a report filed against the wrong account — not for closing real
+ * ones, which is what `resolveComplaint` is for.
+ *
+ * Batched in chunks because Firestore caps a batch at 500 writes.
+ */
+export async function deleteComplaints(ids: string[]): Promise<void> {
+  const db = getDbOrThrow();
+  for (let i = 0; i < ids.length; i += 450) {
+    const batch = writeBatch(db);
+    for (const id of ids.slice(i, i + 450)) batch.delete(doc(complaintsCol(), id));
+    await batch.commit();
+  }
+}

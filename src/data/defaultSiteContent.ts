@@ -133,7 +133,6 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       {
         id: 'test-1',
         authorName: 'Achieng Omondi',
-        role: 'Software Engineer',
         location: 'Kilimani, Nairobi',
         avatar: '/listings/1534528741775-53994a69daeb-1024.webp',
         rating: 5,
@@ -142,7 +141,6 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       {
         id: 'test-2',
         authorName: 'David Mutua',
-        role: 'Bank Analyst',
         location: 'Westlands, Nairobi',
         avatar: '/listings/1507003211169-0a1dd7228f2d-1024.webp',
         rating: 5,
@@ -151,7 +149,6 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       {
         id: 'test-3',
         authorName: 'Wanjiku Mwangi',
-        role: 'Architect',
         location: 'Ruaka, Kiambu',
         avatar: '/listings/1517841905240-472988babdf9-1024.webp',
         rating: 5,

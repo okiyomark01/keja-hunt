@@ -25,10 +25,54 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
       role="status"
       aria-live="polite"
     >
-      <div className="w-14 h-14 rounded-2xl bg-emerald-500 flex items-center justify-center shadow-lg shadow-emerald-500/25 animate-pulse">
-        <Home className="w-7 h-7 text-white" />
+      {/* The arc traces the mark's own outline — same rounded-square, one size
+          up — rather than orbiting it in a circle, which leaves four uneven
+          gaps at the corners. The mark no longer pulses: two things moving at
+          once read as two separate waits.
+
+          `rx` is chosen to stay concentric with the tile: 26/92 in viewBox
+          units against the tile's own 16/56, so the corners run parallel
+          instead of drifting apart. */}
+      <div className="relative flex items-center justify-center w-[4.5rem] h-[4.5rem]">
+        <svg
+          className="absolute inset-0 w-full h-full"
+          viewBox="0 0 100 100"
+          fill="none"
+          aria-hidden="true"
+        >
+          {/* Track, so the length the arc has left still reads as a shape. */}
+          <rect
+            x="4"
+            y="4"
+            width="92"
+            height="92"
+            rx="26"
+            strokeWidth="6"
+            className="stroke-[var(--accent)] opacity-15"
+          />
+          {/* 90 of the outline's 324 units — a bit over a quarter, gold on the
+              brand's own accent rather than a near-miss amber. */}
+          <rect
+            x="4"
+            y="4"
+            width="92"
+            height="92"
+            rx="26"
+            strokeWidth="6"
+            strokeLinecap="round"
+            strokeDasharray="90 234"
+            className="splash-trace stroke-[var(--accent)]"
+          />
+        </svg>
+
+        <div className="w-14 h-14 rounded-2xl bg-emerald-500 flex items-center justify-center shadow-lg shadow-emerald-500/25">
+          <Home className="w-7 h-7 text-white" />
+        </div>
       </div>
-      <p className="text-sm font-bold text-slate-500 dark:text-slate-400">Loading keja-hunt…</p>
+
+      {/* The visible label is gone, but `role="status"` with nothing in it
+          announces nothing at all. */}
+      <span className="sr-only">Loading keja-hunt…</span>
     </div>
   );
 };

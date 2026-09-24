@@ -55,6 +55,20 @@ export interface UserDoc {
   /** Admin-set. Drives the verified badge on listings this person owns. */
   verified: boolean;
   status: AccountStatus;
+  /**
+   * A written warning from an admin, shown to the account on every page until
+   * they dismiss it.
+   *
+   * The step below suspension: a report can be substantiated and still not
+   * warrant taking someone's listings down, and with nothing between "note it
+   * internally" and "suspend", an admin faced with a first offence either
+   * over-punishes or does nothing. Optional because accounts created before
+   * this existed have no such field.
+   */
+  warning?: string | null;
+  warnedAt?: FirestoreTimestamp | null;
+  /** uid of the admin who sent it. */
+  warnedBy?: string | null;
   suspendedReason: string | null;
   suspendedAt: FirestoreTimestamp | null;
   /** uid of the admin who suspended them. */

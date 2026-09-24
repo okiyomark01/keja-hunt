@@ -145,6 +145,7 @@ export const LandingPage: React.FC = () => {
             under a scrim, not something anyone reads. */}
         <div className="sm:hidden absolute inset-0 overflow-hidden rounded-b-sm">
           <img
+            loading="lazy"
             src={heroFootArt}
             alt=""
             aria-hidden="true"
@@ -517,13 +518,15 @@ export const LandingPage: React.FC = () => {
 
               <div className="flex items-center gap-2 sm:gap-3 pt-1.5 sm:pt-2 border-t border-slate-100 dark:border-slate-800">
                 <img
+                  loading="lazy"
+                  decoding="async"
                   src={t.avatar}
                   alt={t.authorName}
                   className="w-6 h-6 sm:w-8 sm:h-8 rounded-full object-cover border border-emerald-500"
                 />
                 <div>
                   <h4 className="text-[11px] sm:text-xs font-bold text-slate-900 dark:text-white leading-tight">{t.authorName}</h4>
-                  <p className="text-[10px] sm:text-[11px] text-emerald-600 dark:text-emerald-400 font-medium leading-tight">{t.role} • {t.location}</p>
+                  <p className="text-[10px] sm:text-[11px] text-emerald-600 dark:text-emerald-400 font-medium leading-tight">{t.location}</p>
                 </div>
               </div>
             </div>

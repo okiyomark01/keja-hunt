@@ -12,6 +12,7 @@ import { SelectDropdown } from '../common/SelectDropdown';
 import { BuildingTeamPanel } from '../common/BuildingTeamPanel';
 import { NoBuildingsYet } from '../common/NoBuildingsYet';
 import { PortalSidebar, PortalSidebarTrigger } from '../common/PortalSidebar';
+import { usePublishPortalTabs, type PortalTab } from '../../context/PortalTabsContext';
 import {
   Building2, Banknote, Users, TrendingUp, CheckCircle2, Clock, PlusCircle,
   Eye, Edit, ShieldCheck, Key, AlertCircle, ArrowUpRight, Search, Filter,
@@ -225,6 +226,28 @@ export const LandlordDashboard: React.FC = () => {
     totalPortfolioOccupied += stats.occupied;
     totalPortfolioVacant += stats.vacantTotal;
     totalPortfolioMonthlyRev += stats.totalMonthlyRent;
+  });
+
+  /* Published to the navbar's menu sheet, so the portal's tabs are reachable
+     from the site menu on a phone rather than only from the pill bar and the
+     drawer inside the page. The drawer itself stays: it is a searchable
+     building picker, not a tab list, and a search field does not belong in a
+     menu sheet. */
+  const landlordTabs: PortalTab[] = [
+    { id: 'buildingView', label: 'Building Units', Icon: Building2 },
+    { id: 'overview', label: 'Revenue Overview', Icon: LayoutDashboard },
+    { id: 'portfolio', label: 'Properties Overview', Icon: Layers, badge: `${properties.length}` },
+    { id: 'caretakers', label: 'On-Site Caretakers', Icon: Key, badge: `${caretakerCount}` },
+    { id: 'tenants', label: 'Tenant Directory', Icon: Users, badge: `${totalPortfolioOccupied}` },
+  ];
+
+  usePublishPortalTabs({
+    title: 'Portfolio tools',
+    tabs: landlordTabs,
+    activeId: activeTab,
+    // The landing tab, and therefore what Dashboard already means.
+    rootTabId: 'buildingView',
+    onSelect: (id) => setActiveTab(id as LandlordTab),
   });
 
   return (
@@ -554,6 +577,8 @@ export const LandlordDashboard: React.FC = () => {
                         paragraph. Everything returns in full from `sm`. */}
                     <div className="flex items-start sm:items-center gap-3 sm:gap-4 min-w-0 flex-1">
                       <img
+                        loading="lazy"
+                        decoding="async"
                         src={selectedProperty.images[0]}
                         alt={selectedProperty.title}
                         className="w-11 h-11 sm:w-20 sm:h-20 rounded-xl sm:rounded-2xl object-cover border-2 border-emerald-500/50 shrink-0 shadow-md"
@@ -754,6 +779,8 @@ export const LandlordDashboard: React.FC = () => {
                                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
                                   {unit.unitImages.map((imgUrl, imgIdx) => (
                                     <img
+                                      loading="lazy"
+                                      decoding="async"
                                       key={imgIdx}
                                       src={imgUrl}
                                       alt={`Unit ${unit.unitNumber} photo ${imgIdx + 1}`}
@@ -926,7 +953,9 @@ export const LandlordDashboard: React.FC = () => {
                     return (
                       <div key={p.id} className="p-5 rounded-3xl glass-card border border-slate-200/80 dark:border-slate-800 space-y-3 bg-white dark:bg-slate-900">
                         <div className="relative rounded-2xl overflow-hidden h-36">
-                          <img src={p.images[0]} alt={p.title} className="w-full h-full object-cover" />
+                          <img
+  loading="lazy"
+  decoding="async" src={p.images[0]} alt={p.title} className="w-full h-full object-cover" />
                           <span className="absolute top-2 right-2 px-2.5 py-1 rounded-full bg-slate-950/80 text-white text-[10px] font-bold">
                             {pStats.total} Units
                           </span>
@@ -976,7 +1005,9 @@ export const LandlordDashboard: React.FC = () => {
                   {CARETAKERS.map((ct) => (
                     <div key={ct.id} className="p-5 rounded-3xl glass-card border border-slate-200/80 dark:border-slate-800 space-y-3 bg-white dark:bg-slate-900">
                       <div className="flex items-center gap-3">
-                        <img src={ct.avatar} alt={ct.name} className="w-12 h-12 rounded-full object-cover border-2 border-emerald-500" />
+                        <img
+  loading="lazy"
+  decoding="async" src={ct.avatar} alt={ct.name} className="w-12 h-12 rounded-full object-cover border-2 border-emerald-500" />
                         <div>
                           <h4 className="text-sm font-bold text-slate-900 dark:text-white">{ct.name}</h4>
                           <div className="text-xs text-emerald-600 font-bold">{ct.phone}</div>

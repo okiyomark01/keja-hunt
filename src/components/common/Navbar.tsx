@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { dashboardPageForRole } from './BackBar';
 import { useTheme } from '../../context/ThemeContext';
+import { usePortalTabs } from '../../context/PortalTabsContext';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import {
   Home, Search, Bell, Heart, Sun, Moon, Menu, X, ChevronDown, Shield,
@@ -16,21 +17,54 @@ import { ProfilePhoto } from './ProfilePhoto';
 const firstName = (full: string) => full.trim().split(/\s+/)[0];
 
 /**
- * Idle state for a row in the mobile sheet. Hover/press has to read against a
- * near-white panel, so it takes a solid emerald-100 fill and a ring rather than
- * the barely-there emerald-50 wash; `active:` carries the same signal on touch,
- * where there is no hover at all.
+ * Layout and focus shared by every row in the mobile sheet.
+ *
+ * `group` is what lets a row's icon answer the row's own hover — without it the
+ * icon keeps its emerald and only the label moves, so the row highlights by
+ * halves. Font weight is deliberately absent: `font-bold` and `font-semibold`
+ * are the same CSS property, so a call site cannot override the base by adding
+ * a class — Tailwind's own ordering would decide the winner, not ours.
+ */
+const MOBILE_ROW_BASE =
+  'group px-3 py-2.5 rounded-xl text-xs text-left flex items-center gap-2 ' +
+  'transition-all duration-150 focus:outline-none ' +
+  'focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 ' +
+  'ring-offset-white dark:ring-offset-slate-900';
+
+/**
+ * Idle state for a row. The row carries no fill of its own — only the current
+ * page is filled, so a sheet of grey pills does not read as eight equally
+ * selected things.
+ *
+ * Hover has to register against a near-white panel, so it takes a solid
+ * emerald-100 fill and a ring rather than the barely-there emerald-50 wash, and
+ * nudges the row right so the state reads even at a glance.
+ *
+ * `active:` is not a nicety here. Tailwind v4 emits `hover:` inside
+ * `@media (hover: hover)`, so on a phone — which is the only place this sheet
+ * exists — the hover rules never match at all and the press state is the entire
+ * feedback story.
  */
 const MOBILE_ROW_IDLE =
-  'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 ring-1 ring-transparent ' +
-  'hover:bg-emerald-100 hover:text-emerald-800 hover:ring-emerald-400 ' +
-  'active:bg-emerald-200 active:text-emerald-900 ' +
+  'bg-transparent text-slate-700 dark:text-slate-200 ring-1 ring-transparent ' +
+  'hover:bg-emerald-100 hover:text-emerald-800 hover:ring-emerald-400 hover:translate-x-0.5 ' +
+  'active:bg-emerald-200 active:text-emerald-900 active:translate-x-0.5 ' +
   'dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200 dark:hover:ring-emerald-500/50 ' +
   'dark:active:bg-emerald-500/30 dark:active:text-emerald-100';
 
 /** Current page: already high-contrast, but keep the press feedback consistent. */
 const MOBILE_ROW_ACTIVE =
   'bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white ring-1 ring-emerald-500/50';
+
+/** The row icon follows the row, via the `group` on `MOBILE_ROW_BASE`. */
+const mobileRowIcon = (isActive: boolean) =>
+  `w-3.5 h-3.5 shrink-0 transition-colors ${
+    isActive
+      ? 'text-white'
+      : 'text-emerald-600 dark:text-emerald-400 ' +
+        'group-hover:text-emerald-800 group-active:text-emerald-900 ' +
+        'dark:group-hover:text-emerald-200 dark:group-active:text-emerald-100'
+  }`;
 
 /**
  * The house-hunting rows, in the order a hunter wants them.
@@ -95,6 +129,22 @@ export const Navbar: React.FC = () => {
   // navbar uses.
   const { status: authStatus, signOut: signOutIncomplete } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  /* Whatever portal is open publishes its tabs here; null on every other
+     page. See PortalTabsContext for why this is not part of AppContext. */
+  const portalTabs = usePortalTabs();
+  const isOnOwnPortal = activePage === dashboardPageForRole(userRole);
+  /**
+   * The Dashboard row is emerald only when it is the thing on screen.
+   *
+   * On a portal that publishes tabs that means its landing tab — Dashboard and
+   * that tab are the same destination, so the row carries the highlight and the
+   * tab itself is not listed. On a portal without tabs, being on the page is
+   * the whole answer.
+   */
+  const menuTabs = portalTabs?.tabs.filter(t => t.id !== portalTabs.rootTabId) ?? [];
+  const isOnDashboardRoot = isOnOwnPortal && (
+    portalTabs?.rootTabId ? portalTabs.activeId === portalTabs.rootTabId : !portalTabs
+  );
 
   // The bar thins out over scrolled content and returns to a solid fill at the
   // top, so it never competes with the hero but still reads as a surface.
@@ -530,11 +580,16 @@ export const Navbar: React.FC = () => {
           the panel is now plainly conditional and React unmounts it outright.
           The cost is losing the 0.15s fade-out; the entrance still animates. */}
       {isMobileMenuOpen && (
+          /* `no-scrollbar`, not `overflow-hidden`: the sheet is still a
+             scrolling column — a portal with ten tabs does not fit — but the
+             app's 10px custom scrollbar ate a tenth of a panel that is only
+             half a phone wide, and drew a track down something already
+             visibly a list. */
           <motion.div
             initial={{ opacity: 0, y: -8, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ duration: 0.15, ease: 'easeOut' }}
-            className="lg:hidden absolute right-3 sm:right-6 top-full mt-2 w-1/2 min-w-[190px] max-w-xs h-[calc(100dvh-7.5rem-env(safe-area-inset-bottom))] sm:h-[calc(100dvh-4.5rem)] origin-top-right rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-3 flex flex-col gap-3 overflow-y-auto overscroll-contain z-50"
+            className="lg:hidden absolute right-3 sm:right-6 top-full mt-2 w-1/2 min-w-[190px] max-w-xs h-[calc(100dvh-7.5rem-env(safe-area-inset-bottom))] sm:h-[calc(100dvh-4.5rem)] origin-top-right rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-3 flex flex-col gap-3 overflow-y-auto overscroll-contain no-scrollbar z-50"
           >
             <div className="flex items-center justify-between gap-2 shrink-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
@@ -553,14 +608,30 @@ export const Navbar: React.FC = () => {
             <div className="flex flex-col gap-2">
               {isLoggedIn && (
                 <>
+                  {/* Dashboard used to be painted emerald unconditionally, which
+                      made every open of the sheet look like the user was already
+                      on their portal. It gets the same active/idle treatment as
+                      every other row, against whichever portal their role owns.
+
+                      It steps back down to idle as soon as that portal publishes
+                      tabs, though: the tab below is the precise answer to "where
+                      am I", and two emerald rows both claiming it is one too
+                      many. Dashboard stays in the list because it is still the
+                      way back in from elsewhere. */}
                   <button
                     onClick={() => {
                       setActivePage(dashboardPageForRole(userRole));
+                      // Already on the portal, just on some other tab: the page
+                      // does not change, so without this the row would do
+                      // nothing at all.
+                      if (portalTabs?.rootTabId) portalTabs.onSelect(portalTabs.rootTabId);
                       setIsMobileMenuOpen(false);
                     }}
-                    className="px-3 py-2.5 rounded-xl text-xs font-bold text-left bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-2 shadow-sm transition-colors"
+                    className={`${MOBILE_ROW_BASE} font-bold ${
+                      isOnDashboardRoot ? MOBILE_ROW_ACTIVE : MOBILE_ROW_IDLE
+                    }`}
                   >
-                    <Home className="w-3.5 h-3.5" />
+                    <Home className={mobileRowIcon(isOnDashboardRoot)} />
                     <span>Dashboard</span>
                   </button>
 
@@ -569,80 +640,154 @@ export const Navbar: React.FC = () => {
                       setActivePage('profile');
                       setIsMobileMenuOpen(false);
                     }}
-                    className={`px-3 py-2.5 rounded-xl text-xs font-semibold text-left flex items-center gap-2 transition-all duration-150 ${MOBILE_ROW_IDLE}`}
+                    className={`${MOBILE_ROW_BASE} font-semibold ${
+                      activePage === 'profile' ? MOBILE_ROW_ACTIVE : MOBILE_ROW_IDLE
+                    }`}
                   >
-                    <User className="w-3.5 h-3.5 text-emerald-600" />
+                    <User className={mobileRowIcon(activePage === 'profile')} />
                     <span>My Profile</span>
                   </button>
                 </>
               )}
 
-              {/* The primary group: the four places a house hunter actually
-                  goes. Ordered by how often they are wanted, not by site
-                  structure. */}
-              {PRIMARY_LINKS.map(({ page, label, Icon, intent, requiresAuth }) => (
-                <button
-                  key={label}
-                  onClick={() => {
-                    // Close first either way: leaving the sheet open behind the
-                    // sign-in wall stacks two overlays, and both lock scroll.
-                    setIsMobileMenuOpen(false);
+              {/* The open portal's own tabs.
 
-                    if (requiresAuth && !isLoggedIn) {
-                      openAuthModal('message');
-                      addToast(
-                        'Login Required',
-                        'Please log in to see your inquiries with caretakers and landlords.',
-                        'info'
-                      );
-                      return;
-                    }
+                  They sit directly under Dashboard because that is what they
+                  belong to, and above the separator because they are the most
+                  specific thing in the sheet while the portal is open. On a
+                  phone this is the only way in: the portals no longer carry a
+                  tab menu of their own, which was a second menu one tap away
+                  from this one. Absent entirely on any page that is not a
+                  portal, so the sheet is unchanged everywhere else. */}
+              {portalTabs && menuTabs.length > 0 && (
+                <>
+                  <div className="mt-1 px-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    {portalTabs.title}
+                  </div>
 
-                    setActivePage(page);
-                    // "Search Properties" and "Browse Homes" share a
-                    // destination; the intent is what makes them differ, by
-                    // opening the filter card on arrival.
-                    if (intent === 'search') requestSearchFocus();
-                  }}
-                  className={`px-3 py-2.5 rounded-xl text-xs font-semibold text-left transition-all duration-150 flex items-center gap-2 ${
-                    activePage === page && intent !== 'search'
-                      ? MOBILE_ROW_ACTIVE
-                      : MOBILE_ROW_IDLE
-                  }`}
-                >
-                  <Icon
-                    className={`w-3.5 h-3.5 ${
+                  {menuTabs.map(({ id, label, Icon, badge, urgent }) => {
+                    const isActive = portalTabs.activeId === id;
+                    return (
+                      <button
+                        key={id}
+                        onClick={() => {
+                          portalTabs.onSelect(id);
+                          setIsMobileMenuOpen(false);
+                        }}
+                        className={`${MOBILE_ROW_BASE} font-semibold ${
+                          isActive ? MOBILE_ROW_ACTIVE : MOBILE_ROW_IDLE
+                        }`}
+                      >
+                        <Icon className={mobileRowIcon(isActive)} />
+                        <span className="flex-1 text-left truncate">{label}</span>
+                        {badge && (
+                          <span
+                            className={`shrink-0 px-1.5 py-0.5 rounded-md text-[9px] font-extrabold ${
+                              isActive
+                                ? 'bg-white/20 text-white'
+                                : urgent
+                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                  : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                            }`}
+                          >
+                            {badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+
+                </>
+              )}
+
+              {/* The sheet switches rather than stacks.
+
+                  Inside a portal the house-hunting rows are not what the menu
+                  is for, and leaving them there pushed the persona and Sign Out
+                  below the fold of a scrolling sheet — with ten console tabs
+                  above them, reaching Sign Out meant scrolling past the whole
+                  portal. One Home row takes their place, because without it the
+                  sheet would offer no way out of the portal at all: there has
+                  never been a Home row in PRIMARY_LINKS. */}
+              {portalTabs ? (
+                <>
+                  <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+
+                  <button
+                    onClick={() => {
+                      setActivePage('home');
+                      setIsMobileMenuOpen(false);
+                    }}
+                    className={`${MOBILE_ROW_BASE} font-semibold ${MOBILE_ROW_IDLE}`}
+                  >
+                    <House className={mobileRowIcon(false)} />
+                    <span>Home</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                {/* The primary group: the four places a house hunter actually
+                    goes. Ordered by how often they are wanted, not by site
+                    structure. */}
+                {PRIMARY_LINKS.map(({ page, label, Icon, intent, requiresAuth }) => (
+                  <button
+                    key={label}
+                    onClick={() => {
+                      // Close first either way: leaving the sheet open behind the
+                      // sign-in wall stacks two overlays, and both lock scroll.
+                      setIsMobileMenuOpen(false);
+
+                      if (requiresAuth && !isLoggedIn) {
+                        openAuthModal('message');
+                        addToast(
+                          'Login Required',
+                          'Please log in to see your inquiries with caretakers and landlords.',
+                          'info'
+                        );
+                        return;
+                      }
+
+                      setActivePage(page);
+                      // "Search Properties" and "Browse Homes" share a
+                      // destination; the intent is what makes them differ, by
+                      // opening the filter card on arrival.
+                      if (intent === 'search') requestSearchFocus();
+                    }}
+                    className={`${MOBILE_ROW_BASE} font-semibold ${
                       activePage === page && intent !== 'search'
-                        ? 'text-white'
-                        : 'text-emerald-600 dark:text-emerald-400'
+                        ? MOBILE_ROW_ACTIVE
+                        : MOBILE_ROW_IDLE
                     }`}
-                  />
-                  <span>{label}</span>
-                </button>
-              ))}
+                  >
+                    <Icon className={mobileRowIcon(activePage === page && intent !== 'search')} />
+                    <span>{label}</span>
+                  </button>
+                ))}
 
-              {/* Secondary group. About, Contact and the theme switch are not
-                  house-hunting, so they sit below a rule rather than competing
-                  with the rows above. The separator is the whole point: it is
-                  what stops the list reading as eight equal choices. */}
-              <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
+                {/* Secondary group. About, Contact and the theme switch are not
+                    house-hunting, so they sit below a rule rather than competing
+                    with the rows above. The separator is the whole point: it is
+                    what stops the list reading as eight equal choices. */}
+                <div className="my-1 border-t border-slate-200 dark:border-slate-800" />
 
-              {SECONDARY_LINKS.map((link) => (
-                <button
-                  key={link.page}
-                  onClick={() => {
-                    setActivePage(link.page);
-                    setIsMobileMenuOpen(false);
-                  }}
-                  className={`px-3 py-2.5 rounded-xl text-xs font-semibold text-left transition-all duration-150 ${
-                    activePage === link.page
-                      ? MOBILE_ROW_ACTIVE
-                      : MOBILE_ROW_IDLE
-                  }`}
-                >
-                  {link.label}
-                </button>
-              ))}
+                {SECONDARY_LINKS.map((link) => (
+                  <button
+                    key={link.page}
+                    onClick={() => {
+                      setActivePage(link.page);
+                      setIsMobileMenuOpen(false);
+                    }}
+                    className={`${MOBILE_ROW_BASE} font-semibold ${
+                      activePage === link.page
+                        ? MOBILE_ROW_ACTIVE
+                        : MOBILE_ROW_IDLE
+                    }`}
+                  >
+                    {link.label}
+                  </button>
+                ))}
+                </>
+              )}
             </div>
 
             {/* Theme lives here at every width. On phones it is the only
@@ -655,11 +800,14 @@ export const Navbar: React.FC = () => {
                  screen reader hearing that alone cannot tell a state from an
                  action, so the full phrasing stays in the accessible name. */
               aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className={`px-3 py-2.5 rounded-xl text-xs font-semibold text-left flex items-center gap-2 transition-all duration-150 ${MOBILE_ROW_IDLE}`}
+              className={`${MOBILE_ROW_BASE} font-semibold ${MOBILE_ROW_IDLE}`}
             >
+              {/* The switch is never "the current page", so it takes the idle
+                  icon treatment unconditionally — except for the sun, which
+                  keeps amber because it is naming the light it turns on. */}
               {theme === 'dark'
-                ? <Sun className="w-3.5 h-3.5 text-amber-400" />
-                : <Moon className="w-3.5 h-3.5 text-emerald-600" />}
+                ? <Sun className="w-3.5 h-3.5 shrink-0 text-amber-400 transition-colors group-hover:text-amber-300" />
+                : <Moon className={mobileRowIcon(false)} />}
               <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
             </button>
 
@@ -685,7 +833,7 @@ export const Navbar: React.FC = () => {
                     logout();
                     setIsMobileMenuOpen(false);
                   }}
-                  className="px-3 py-2.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 active:bg-rose-200 dark:active:bg-rose-900/60 flex items-center justify-center gap-1.5 transition-colors"
+                  className="px-3 py-2.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 hover:text-rose-700 dark:hover:bg-rose-950/70 active:bg-rose-200 dark:active:bg-rose-900/60 flex items-center justify-center gap-1.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 ring-offset-white dark:ring-offset-slate-900"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span>Sign Out</span>
@@ -694,7 +842,7 @@ export const Navbar: React.FC = () => {
             ) : authStatus === 'incomplete' ? (
               <button
                 onClick={() => { void signOutIncomplete(); setIsMobileMenuOpen(false); }}
-                className="mt-auto px-3 py-2.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 transition-colors"
+                className="mt-auto px-3 py-2.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 active:bg-slate-300 dark:active:bg-slate-600 text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 ring-offset-white dark:ring-offset-slate-900"
               >
                 <LogIn className="w-3.5 h-3.5 rotate-180" />
                 <span>Sign out</span>
@@ -705,7 +853,7 @@ export const Navbar: React.FC = () => {
                   setActivePage('login');
                   setIsMobileMenuOpen(false);
                 }}
-                className="mt-auto px-3 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center justify-center gap-1.5 transition-colors"
+                className="mt-auto px-3 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white shadow-sm flex items-center justify-center gap-1.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 ring-offset-white dark:ring-offset-slate-900"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 <span>Login</span>
