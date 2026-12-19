@@ -1,71 +1,93 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Keja Hunt
 
-# Run and deploy your AI Studio app
+Rental housing platform for Nairobi — hunt houses from your seat.
 
-This contains everything you need to run your app locally.
+Tenants search listings by zone, house type and price, save favourites and talk to
+landlords without leaving the app. Landlords and caretakers manage their own buildings,
+units and tenants. Admins run the whole thing.
 
-View your app in AI Studio: https://ai.studio/apps/93ed4bb4-4688-427c-8fe8-a53ac0ceb7cd
+**Live:** https://keja-hunt-ten.vercel.app
 
-## Run Locally
+## What it does
 
-**Prerequisites:**  Node.js
+Four distinct roles, each with its own dashboard and its own permissions:
 
+| Role | Can do |
+|---|---|
+| **Tenant** | Search and filter listings, save favourites, review properties, raise complaints, message landlords |
+| **Landlord** | List and edit buildings and units, manage media, handle tenant complaints, view activity |
+| **Caretaker** | Day-to-day management of buildings delegated to them by a landlord |
+| **Admin** | User management, listing moderation, house-type taxonomy, platform stats |
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+Listings are organised by eleven Nairobi zones — Westlands & Parklands, Kilimani &
+Kileleshwa, Central & CBD, Karen & Langata, South, Eastlands, Embakasi & Airport,
+Kasarani & Roysambu, Ruaraka & Thika Road, Dagoretti & Ngong Road, and Satellite Towns.
+House types are not a fixed union in the code: admins add new ones at runtime.
 
-## Signing in
+People sign in with a **Kenyan phone number and a password**, not an email address,
+because that is what the market actually uses.
 
-People sign in with a **Kenyan phone number and a password**.
+## Stack
 
-Firebase has no phone-and-password provider, so the number is carried to the
-email/password one through an address synthesised from it — `+254712345678`
-becomes `254712345678@users.keja-hunt.app`. That derivation lives in
-`shared/phone.ts` and is used by the browser, the API and the scripts alike. It
-is never shown to anybody; a user who sees one is looking at a bug.
+React 19 · TypeScript · Vite · Firebase (Auth, Firestore, Storage) · Recharts ·
+Gemini API · Vitest
 
-`LOGIN_EMAIL_DOMAIN` must never change once accounts exist. It is half of the
-key Firebase stores them under, so editing it orphans every account at once.
+## Security model
 
-### Forgotten passwords
+Authorisation lives in `firestore.rules` (320 lines) and `storage.rules`, not in the
+client. The client is treated as untrusted — a tenant cannot read another tenant's
+record, and a landlord cannot touch a building they do not own, regardless of what the
+UI allows.
 
-Two routes, because not every tenant has an email address:
+Those rules are tested rather than assumed. `tests/adminstats.rules.test.ts` runs
+against the Firestore emulator via `@firebase/rules-unit-testing` and asserts both the
+permitted and the forbidden paths.
 
-- **A contact email is saved** — "Forgot password?" on the login page emails a
-  reset link to it. Requires `FIREBASE_SERVICE_ACCOUNT`, `RESEND_API_KEY` and
-  `RESET_EMAIL_FROM` on the deployment; see `.env.example`.
-- **No contact email** — an admin sets a temporary password from the Users tab
-  and says it down the phone. `npm run reset-password -- <phone> <password>`
-  does the same from a terminal, for when the admin is the one locked out.
+```bash
+npm test          # spins up the emulator, runs the suite against it
+npm run test:watch
+```
 
-Either way the user changes it afterwards from their profile screen.
+## Running locally
 
-### Changing a number
+**Prerequisites:** Node.js, Firebase CLI
 
-An admin operation, from the Users tab or not at all. The number is half of the
-account's Firebase address, so moving it means moving the credential — the
-server moves the address, the `phoneIndex` entry and the profile together.
+```bash
+npm install
+cp .env.example .env.local     # then fill in your own Firebase + Gemini keys
+npm run dev:local              # emulators + seed data + dev server
+```
 
-## Deploying
+`npm run dev:local` boots the Auth, Firestore and Storage emulators, seeds them and
+starts Vite, so you get a working app with data and no live Firebase project.
 
-The app is a Vite build; `api/` is a set of Vercel serverless functions. Both
-deploy from the same push, and `firebase-admin` is a runtime dependency because
-Vercel installs only `dependencies` into the function.
+To run against a real project instead, set the Firebase config in `.env.local` and use
+`npm run dev`.
 
-`.env` is gitignored, so set the `VITE_FIREBASE_*` variables in the Vercel
-project or the production bundle ships with no Firebase config at all.
+## Useful scripts
 
-## Operator scripts
+| Script | Purpose |
+|---|---|
+| `npm run emulators` | Auth, Firestore and Storage emulators on their own |
+| `npm run seed` | Seed the emulator with sample buildings, units and users |
+| `npm run rules:deploy` | Deploy Firestore and Storage rules |
+| `npm run promote` | Grant a user the admin role |
+| `npm run grant` | Assign buildings to a landlord |
+| `npm run lint` | `tsc --noEmit` |
 
-    npm run promote -- <phone> [role]     make an account an admin
-    npm run grant -- <phone> <role>       approve a landlord or caretaker
-    npm run reset-password -- <phone> <pw>  set a password from a terminal
-    npm run wipe                          list every account; --confirm deletes
-    npm run seed                          fill the emulator with a test cast
+## Layout
 
-Each authenticates as whoever ran `firebase login`.
+```
+src/
+  components/views/   19 page-level views, including the four role dashboards
+  services/firebase/  auth, properties, units, users, media, complaints, activity, admin
+  context/            app-wide state
+  types/              shared domain types, zone taxonomy
+firestore.rules       authorisation, tested in tests/
+tests/                rules tests and unit tests
+scripts/              seeding, migration and admin tooling
+```
+
+---
+
+Built by [Mark Odhiambo Musumba](https://github.com/okiyomark01).
